@@ -1,0 +1,76 @@
+import React from 'react';
+import {
+  ArrowLeftRight,
+  Bike,
+  Briefcase,
+  Building2,
+  Car,
+  CircleEllipsis,
+  Coffee,
+  CreditCard,
+  Film,
+  Fuel,
+  Gift,
+  GraduationCap,
+  HeartPulse,
+  Home,
+  Landmark,
+  Laptop,
+  Percent,
+  Plane,
+  PlusCircle,
+  Repeat,
+  RotateCcw,
+  ShoppingBag,
+  ShoppingBasket,
+  Smartphone,
+  Sparkles,
+  TrendingUp,
+  Users,
+  Utensils,
+  Wallet,
+  Wifi,
+  Zap,
+} from 'lucide-react';
+
+const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  utensils: Utensils,
+  'shopping-basket': ShoppingBasket,
+  car: Car,
+  'shopping-bag': ShoppingBag,
+  film: Film,
+  zap: Zap,
+  home: Home,
+  'heart-pulse': HeartPulse,
+  'graduation-cap': GraduationCap,
+  plane: Plane,
+  sparkles: Sparkles,
+  repeat: Repeat,
+  users: Users,
+  gift: Gift,
+  'arrow-left-right': ArrowLeftRight,
+  'circle-ellipsis': CircleEllipsis,
+  briefcase: Briefcase,
+  laptop: Laptop,
+  'building-2': Building2,
+  'trending-up': TrendingUp,
+  percent: Percent,
+  'rotate-ccw': RotateCcw,
+  'plus-circle': PlusCircle,
+  coffee: Coffee,
+  bike: Bike,
+  fuel: Fuel,
+  wifi: Wifi,
+  landmark: Landmark,
+  wallet: Wallet,
+  'credit-card': CreditCard,
+  smartphone: Smartphone,
+};
+
+export const CategoryIcon: React.FC<{
+  name?: string;
+  className?: string;
+}> = ({ name, className = 'w-4 h-4' }) => {
+  const Icon = (name && ICON_MAP[name]) || CircleEllipsis;
+  return <Icon className={className} />;
+};

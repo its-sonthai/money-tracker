@@ -1,0 +1,518 @@
+import React, { useState } from 'react';
+import {
+  AlertTriangle,
+  Bell,
+  BellOff,
+  Check,
+  PieChart as PieChartIcon,
+  Plus,
+  RotateCcw,
+  ShieldAlert,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  formatVND,
+  isWithinQuietHours,
+  type BudgetPeriodType,
+} from '@money-tracker/core';
+import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
+
+export const BudgetsScreen: React.FC = () => {
+  const {
+    state,
+    t,
+    catLabel,
+    budgetEvaluations,
+    anomalies,
+    addBudget,
+    toggleBudgetAlerts,
+    deleteBudget,
+    updateAnomalyConfig,
+    dismissAnomaly,
+    restoreDismissedAnomalies,
+  } = useMoneyTracker();
+
+  const [showAddBudget, setShowAddBudget] = useState(false);
+  const [showAnomalySettings, setShowAnomalySettings] = useState(false);
+
+  const [bName, setBName] = useState('');
+  const [bPeriod, setBPeriod] = useState<BudgetPeriodType>('monthly');
+  const [bCategoryId, setBCategoryId] = useState('');
+  const [bLimit, setBLimit] = useState('3000000');
+  const [bStart, setBStart] = useState('');
+  const [bEnd, setBEnd] = useState('');
+  const [bThresholds, setBThresholds] = useState('50, 80, 100');
+
+  const blur = state.securitySettings.privacyBlurBalances;
+  const blurCls = blur ? 'privacy-blur' : '';
+  const expenseCategories = state.categories.filter((c) => !c.parentId && c.appliesTo === 'expense');
+  const quietNow = isWithinQuietHours(state.anomalyConfig);
+
+  const periodLabels: Record<BudgetPeriodType, string> = {
+    daily: t.periodDaily,
+    weekly: t.periodWeekly,
+    monthly: t.periodMonthly,
+    custom: t.periodCustom,
+  };
+
+  const handleCreateBudget = (e: React.FormEvent) => {
+    e.preventDefault();
+    const limit = Number.parseInt(bLimit.replace(/[^0-9]/g, ''), 10);
+    if (!limit || limit <= 0) return;
+
+    const thresholds = bThresholds
+      .split(',')
+      .map((n) => Number.parseInt(n.trim(), 10))
+      .filter((n) => Number.isFinite(n) && n > 0 && n <= 200);
+
+    const catObj = expenseCategories.find((c) => c.id === bCategoryId);
+    const fallbackName = catObj
+      ? catLabel(catObj)
+      : `${periodLabels[bPeriod]} — ${t.allSpending}`;
+
+    addBudget({
+      name: bName.trim() || fallbackName,
+      periodType: bPeriod,
+      categoryId: bCategoryId || undefined,
+      amountLimit: limit,
+      currency: 'VND',
+      startDate: bPeriod === 'custom' ? bStart || undefined : undefined,
+      endDate: bPeriod === 'custom' ? bEnd || undefined : undefined,
+      alertThresholds: thresholds.length > 0 ? thresholds : [50, 80, 100],
+      alertsEnabled: true,
+    });
+
+    setBName('');
+    setBCategoryId('');
+    setShowAddBudget(false);
+  };
+
+  const toggleExcludedCat = (catId: string) => {
+    const exists = state.anomalyConfig.excludedCategoryIds.includes(catId);
+    const next = exists
+      ? state.anomalyConfig.excludedCategoryIds.filter((id) => id !== catId)
+      : [...state.anomalyConfig.excludedCategoryIds, catId];
+    updateAnomalyConfig({ excludedCategoryIds: next });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
+            {t.budgetsSub}
+          </p>
+          <h1 className="text-2xl font-bold tracking-tight mt-0.5">{t.budgetsTitle}</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAnomalySettings((s) => !s)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold surface-card hover:border-emerald-500/40 cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" /> {t.anomalyRules}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAddBudget((s) => !s)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--text-primary)] text-[var(--bg-canvas)] cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> {t.newBudget}
+          </button>
+        </div>
+      </div>
+
+      {/* Add Budget Form */}
+      {showAddBudget && (
+        <form onSubmit={handleCreateBudget} className="surface-card rounded-3xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">{t.createBudgetTitle}</h2>
+            <button
+              type="button"
+              onClick={() => setShowAddBudget(false)}
+              className="p-1.5 rounded-lg hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="text-xs text-[var(--text-secondary)]">{t.budgetName}</label>
+              <input
+                type="text"
+                value={bName}
+                onChange={(e) => setBName(e.target.value)}
+                placeholder={t.budgetNamePlaceholder}
+                className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-[var(--text-secondary)]">{t.period}</label>
+              <select
+                value={bPeriod}
+                onChange={(e) => setBPeriod(e.target.value as BudgetPeriodType)}
+                className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle focus:outline-none"
+              >
+                <option value="daily">{t.periodDaily}</option>
+                <option value="weekly">{t.periodWeekly}</option>
+                <option value="monthly">{t.periodMonthly}</option>
+                <option value="custom">{t.periodCustom}</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-[var(--text-secondary)]">{t.categoryOptional}</label>
+              <select
+                value={bCategoryId}
+                onChange={(e) => setBCategoryId(e.target.value)}
+                className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle focus:outline-none"
+              >
+                <option value="">{t.allSpending}</option>
+                {expenseCategories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {catLabel(c)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-[var(--text-secondary)]">{t.limitVnd}</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={bLimit}
+                onChange={(e) => setBLimit(e.target.value.replace(/[^0-9]/g, ''))}
+                className="mt-1 w-full rounded-xl px-3 py-2 text-xs tabular-nums surface-subtle focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {bPeriod === 'custom' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs text-[var(--text-secondary)]">{t.startDate}</label>
+                <input
+                  type="date"
+                  value={bStart}
+                  onChange={(e) => setBStart(e.target.value)}
+                  className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-[var(--text-secondary)]">{t.endDate}</label>
+                <input
+                  type="date"
+                  value={bEnd}
+                  onChange={(e) => setBEnd(e.target.value)}
+                  className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-[var(--text-secondary)]">{t.alertThresholds}:</label>
+              <input
+                type="text"
+                value={bThresholds}
+                onChange={(e) => setBThresholds(e.target.value)}
+                className="w-36 rounded-xl px-3 py-1.5 text-xs tabular-nums surface-subtle"
+              />
+            </div>
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" /> {t.saveBudget}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Anomaly Detection Settings */}
+      {showAnomalySettings && (
+        <div className="surface-card rounded-3xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-semibold">{t.anomalySettingsTitle}</h2>
+              <p className="text-xs text-[var(--text-tertiary)]">{t.anomalySettingsSub}</p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={state.anomalyConfig.enabled}
+                onChange={(e) => updateAnomalyConfig({ enabled: e.target.checked })}
+                className="accent-emerald-500"
+              />
+              {t.enabled}
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="text-xs text-[var(--text-secondary)]">{t.singleTxAlert}</label>
+              <input
+                type="number"
+                step={100000}
+                value={state.anomalyConfig.singleTxThreshold}
+                onChange={(e) =>
+                  updateAnomalyConfig({ singleTxThreshold: Number(e.target.value) || 500_000 })
+                }
+                className="mt-1 w-full rounded-xl px-3 py-2 text-xs tabular-nums surface-subtle"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-[var(--text-secondary)]">{t.dailySpikeMult}</label>
+              <input
+                type="number"
+                step={0.5}
+                min={1.2}
+                max={10}
+                value={state.anomalyConfig.dailySpikeMultiplier}
+                onChange={(e) =>
+                  updateAnomalyConfig({ dailySpikeMultiplier: Number(e.target.value) || 2.5 })
+                }
+                className="mt-1 w-full rounded-xl px-3 py-2 text-xs tabular-nums surface-subtle"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-[var(--text-secondary)]">{t.quietStart}</label>
+              <input
+                type="time"
+                value={state.anomalyConfig.quietHoursStart}
+                onChange={(e) => updateAnomalyConfig({ quietHoursStart: e.target.value })}
+                className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-[var(--text-secondary)]">{t.quietEnd}</label>
+              <input
+                type="time"
+                value={state.anomalyConfig.quietHoursEnd}
+                onChange={(e) => updateAnomalyConfig({ quietHoursEnd: e.target.value })}
+                className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs font-medium text-[var(--text-secondary)] mb-2">
+              {t.excludedCategories}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {expenseCategories.map((cat) => {
+                const excluded = state.anomalyConfig.excludedCategoryIds.includes(cat.id);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => toggleExcludedCat(cat.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                      excluded
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-500'
+                        : 'surface-subtle text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {excluded ? `${t.excludedPrefix}: ${catLabel(cat)}` : catLabel(cat)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Active Anomaly Alerts */}
+      <div className="surface-card rounded-3xl p-5 space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <ShieldAlert className="w-4 h-4 text-rose-500" />
+            <h2 className="text-sm font-semibold">
+              {t.anomalyActiveTitle} ({anomalies.length} {t.activeCount})
+            </h2>
+            {quietNow && (
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-400">
+                {t.quietHoursActive} ({state.anomalyConfig.quietHoursStart}–{state.anomalyConfig.quietHoursEnd})
+              </span>
+            )}
+          </div>
+          {state.dismissedAnomalyIds.length > 0 && (
+            <button
+              type="button"
+              onClick={restoreDismissedAnomalies}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" /> {t.restoreIgnored} ({state.dismissedAnomalyIds.length})
+            </button>
+          )}
+        </div>
+
+        {anomalies.length === 0 ? (
+          <div className="rounded-2xl surface-subtle p-4 text-xs text-[var(--text-secondary)]">
+            {t.noAnomalies}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {anomalies.map((alert) => (
+              <div
+                key={alert.id}
+                className="rounded-2xl border border-rose-500/25 bg-rose-500/5 p-4 flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                      <span className="text-xs font-semibold text-rose-500">{alert.title}</span>
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-500 tabular-nums">
+                      {alert.comparisonRatio}×
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] mt-2 leading-relaxed">
+                    {alert.message}
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] tabular-nums">
+                    <div className="rounded-xl bg-[var(--bg-surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-tertiary)] block">{t.observed}</span>
+                      <strong className={blurCls}>{formatVND(alert.observedAmount)}</strong>
+                    </div>
+                    <div className="rounded-xl bg-[var(--bg-surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-tertiary)] block">{t.baselineCap}</span>
+                      <strong className={blurCls}>{formatVND(alert.baselineAmount)}</strong>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end pt-2 border-t border-rose-500/15">
+                  <button
+                    type="button"
+                    onClick={() => dismissAnomaly(alert.id)}
+                    className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    {t.ignoreAlert}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Budgets List or Clean Empty State */}
+      {budgetEvaluations.length === 0 ? (
+        <div className="surface-card rounded-3xl p-10 text-center space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center">
+            <PieChartIcon className="w-6 h-6" />
+          </div>
+          <div className="space-y-1 max-w-sm mx-auto">
+            <h2 className="text-base font-semibold">{t.emptyBudgetTitle}</h2>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{t.emptyBudgetDesc}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddBudget(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 text-white text-xs font-semibold hover:bg-emerald-600 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> {t.createFirstBudget.replace(/^\+\s*/, '')}
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {budgetEvaluations.map((ev) => {
+            const pct = Math.min(100, ev.percentUsed);
+            const color =
+              ev.status === 'exceeded'
+                ? 'bg-rose-500'
+                : ev.status === 'warning'
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-500';
+
+            return (
+              <div key={ev.budget.id} className="surface-card rounded-3xl p-5 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-semibold">{ev.budget.name}</h3>
+                      <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md surface-subtle text-[var(--text-secondary)]">
+                        {periodLabels[ev.budget.periodType]}
+                      </span>
+                    </div>
+                    <p className={`text-xs text-[var(--text-tertiary)] mt-1 tabular-nums ${blurCls}`}>
+                      {ev.remaining >= 0
+                        ? `${formatVND(ev.remaining)} ${t.remaining}`
+                        : `${t.exceededBy} ${formatVND(Math.abs(ev.remaining))}`}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleBudgetAlerts(ev.budget.id)}
+                      className={`p-1.5 rounded-lg cursor-pointer ${
+                        ev.budget.alertsEnabled
+                          ? 'text-emerald-500 hover:bg-emerald-500/10'
+                          : 'text-[var(--text-tertiary)] hover:bg-[var(--bg-subtle)]'
+                      }`}
+                    >
+                      {ev.budget.alertsEnabled ? (
+                        <Bell className="w-4 h-4" />
+                      ) : (
+                        <BellOff className="w-4 h-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteBudget(ev.budget.id)}
+                      className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between mb-1.5 tabular-nums">
+                    <span className={`text-lg font-bold ${blurCls}`}>{formatVND(ev.spent)}</span>
+                    <span className={`text-xs text-[var(--text-secondary)] ${blurCls}`}>
+                      {t.ofWord} {formatVND(ev.budget.amountLimit)} ({ev.percentUsed}%)
+                    </span>
+                  </div>
+                  <div className="h-2.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${color}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] pt-2 border-t border-[var(--border-hairline)]">
+                  <span className={`text-[var(--text-secondary)] tabular-nums ${blurCls}`}>
+                    {t.estEndOfPeriod}: <strong>{formatVND(ev.projectedEndOfPeriod)}</strong>
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {ev.budget.alertThresholds.map((th) => {
+                      const hit = ev.triggeredThresholds.includes(th);
+                      return (
+                        <span
+                          key={th}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tabular-nums ${
+                            hit
+                              ? 'bg-rose-500/15 text-rose-500'
+                              : 'surface-subtle text-[var(--text-tertiary)]'
+                          }`}
+                        >
+                          {th}%
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

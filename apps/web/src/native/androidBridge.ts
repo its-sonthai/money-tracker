@@ -1,0 +1,176 @@
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+
+export interface NativePermissionStatus {
+  isNativeAndroid: boolean;
+  notificationAccessGranted: boolean;
+  postNotificationsGranted: boolean;
+  androidSdkInt?: number;
+}
+
+export interface NativeBankDraftEvent {
+  draftId: string;
+  packageName: string;
+  title: string;
+  body: string;
+  receivedAtMs: number;
+}
+
+export interface NativeQuickCategorizeEvent {
+  draftId: string;
+  categoryId?: string;
+  note?: string;
+}
+
+export interface NativeGoogleSignInResponse {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl?: string;
+  idToken?: string;
+}
+
+interface MoneyTrackerNativePlugin {
+  getPermissionStatus(): Promise<{
+    notificationAccessGranted: boolean;
+    postNotificationsGranted: boolean;
+    androidSdkInt: number;
+  }>;
+  openNotificationAccessSettings(): Promise<void>;
+  requestPostNotificationsPermission(): Promise<{ granted: boolean }>;
+  setAllowedPackages(options: { packages: string[] }): Promise<void>;
+  fireTestOneTapNotification(options: {
+    draftId: string;
+    bankName: string;
+    merchant: string;
+    amount: number;
+  }): Promise<{ posted: boolean }>;
+  drainPendingEvents(): Promise<{
+    drafts: NativeBankDraftEvent[];
+    actions: NativeQuickCategorizeEvent[];
+  }>;
+  signInWithGoogle(options: { webClientId?: string }): Promise<NativeGoogleSignInResponse>;
+  signOutGoogle(): Promise<void>;
+  addListener(
+    eventName: 'bankNotificationDraft',
+    listenerFunc: (event: NativeBankDraftEvent) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'quickCategorizeAction',
+    listenerFunc: (event: NativeQuickCategorizeEvent) => void
+  ): Promise<PluginListenerHandle>;
+}
+
+const MoneyTrackerNative = registerPlugin<MoneyTrackerNativePlugin>('MoneyTrackerNative');
+
+export function isNativeAndroidApp(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
+
+export async function getAndroidNativeStatus(): Promise<NativePermissionStatus> {
+  if (!isNativeAndroidApp()) {
+    return {
+      isNativeAndroid: false,
+      notificationAccessGranted: false,
+      postNotificationsGranted: false,
+    };
+  }
+  try {
+    const res = await MoneyTrackerNative.getPermissionStatus();
+    return {
+      isNativeAndroid: true,
+      notificationAccessGranted: res.notificationAccessGranted,
+      postNotificationsGranted: res.postNotificationsGranted,
+      androidSdkInt: res.androidSdkInt,
+    };
+  } catch {
+    return {
+      isNativeAndroid: true,
+      notificationAccessGranted: false,
+      postNotificationsGranted: false,
+    };
+  }
+}
+
+export async function openAndroidNotificationAccess(): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  await MoneyTrackerNative.openNotificationAccessSettings();
+}
+
+export async function requestAndroidPostNotifications(): Promise<boolean> {
+  if (!isNativeAndroidApp()) return false;
+  try {
+    const res = await MoneyTrackerNative.requestPostNotificationsPermission();
+    return res.granted;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncAllowedPackagesToAndroid(packages: string[]): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  try {
+    await MoneyTrackerNative.setAllowedPackages({ packages });
+  } catch {
+    // Ignore when bridge unavailable
+  }
+}
+
+export async function fireNativeAndroidOneTapNotification(params: {
+  draftId: string;
+  bankName: string;
+  merchant: string;
+  amount: number;
+}): Promise<boolean> {
+  if (!isNativeAndroidApp()) return false;
+  try {
+    const res = await MoneyTrackerNative.fireTestOneTapNotification(params);
+    return res.posted;
+  } catch {
+    return false;
+  }
+}
+
+export async function nativeGoogleSignIn(
+  webClientId?: string
+): Promise<NativeGoogleSignInResponse> {
+  return MoneyTrackerNative.signInWithGoogle({ webClientId });
+}
+
+export async function nativeGoogleSignOut(): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  try {
+    await MoneyTrackerNative.signOutGoogle();
+  } catch {
+    // Ignore when no credential state exists
+  }
+}
+
+export async function subscribeNativeAndroidEvents(handlers: {
+  onDraft: (event: NativeBankDraftEvent) => void;
+  onAction: (event: NativeQuickCategorizeEvent) => void;
+}): Promise<() => void> {
+  if (!isNativeAndroidApp()) return () => {};
+
+  const handles: PluginListenerHandle[] = [];
+  try {
+    handles.push(await MoneyTrackerNative.addListener('bankNotificationDraft', handlers.onDraft));
+    handles.push(await MoneyTrackerNative.addListener('quickCategorizeAction', handlers.onAction));
+
+    // Drain any events captured while WebView was paused/backgrounded
+    const pending = await MoneyTrackerNative.drainPendingEvents();
+    for (const draft of pending.drafts ?? []) {
+      handlers.onDraft(draft);
+    }
+    for (const action of pending.actions ?? []) {
+      handlers.onAction(action);
+    }
+  } catch {
+    // Ignore bridge setup errors in web mode
+  }
+
+  return () => {
+    for (const h of handles) {
+      h.remove().catch(() => {});
+    }
+  };
+}

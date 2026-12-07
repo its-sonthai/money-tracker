@@ -1,0 +1,1435 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  buildTransactionFingerprint,
+  checkDuplicateTransaction,
+  computeNetWorthOverview,
+  createEmptyInitialState,
+  createInternalTransferPair,
+  createRuleFromCorrection,
+  detectSpendingAnomalies,
+  evaluateAllBudgets,
+  generateId,
+  generateMonthlyReport,
+  hashPasscode,
+  parseBankNotification,
+  suggestCategory,
+  toMonthKey,
+  verifyPasscode,
+  type Account,
+  type AccountType,
+  type AnomalyAlert,
+  type AnomalyConfig,
+  type AppLanguage,
+  type AuditLogEntry,
+  type AuthUserProfile,
+  type Budget,
+  type BudgetEvaluation,
+  type CategorizationRule,
+  type Category,
+  type CategoryScope,
+  type MoneyTrackerState,
+  type MonthlyFinancialReport,
+  type NetWorthOverview,
+  type RawBankNotification,
+  type SubscriptionTier,
+  type Transaction,
+  type TransactionAttachment,
+  type TransactionDirection,
+  type TransactionKind,
+  type TransactionSource,
+  type VietnamBankCode,
+} from '@money-tracker/core';
+import {
+  fireNativeAndroidOneTapNotification,
+  isNativeAndroidApp,
+  subscribeNativeAndroidEvents,
+  syncAllowedPackagesToAndroid,
+} from '../native/androidBridge.ts';
+import { performGoogleSignOut } from '../auth/googleAuth.ts';
+import {
+  getCategoryDisplayName,
+  TRANSLATIONS,
+  type Translations,
+} from '../i18n/translations.ts';
+
+const LEGACY_DEMO_STORAGE_KEY = 'money_tracker_vault_v1';
+const STORAGE_KEY = 'money_tracker_vault_v2';
+const LANG_STORAGE_KEY = 'money_tracker_lang_v1';
+
+export interface ActiveOneTapToast {
+  transaction: Transaction;
+  bankName: string;
+  isSimulation: boolean;
+}
+
+export interface SimulationOutcome {
+  status: 'created' | 'duplicate' | 'blocked_sensitive' | 'ignored_not_allowlisted' | 'ignored_non_transaction';
+  message: string;
+  transaction?: Transaction;
+}
+
+interface MoneyTrackerContextValue {
+  state: MoneyTrackerState;
+  t: Translations;
+  lang: AppLanguage;
+  catLabel: (category?: Category) => string;
+  isLocked: boolean;
+  activeToast: ActiveOneTapToast | null;
+  dismissToast: () => void;
+  netWorth: NetWorthOverview;
+  pendingTransactions: Transaction[];
+  budgetEvaluations: BudgetEvaluation[];
+  anomalies: AnomalyAlert[];
+  currentMonthReport: MonthlyFinancialReport;
+  getReportForMonth: (monthKey: string) => MonthlyFinancialReport;
+
+  // Auth & Language
+  setLanguage: (lang: AppLanguage) => void;
+  setGoogleWebClientId: (clientId: string) => void;
+  completeSignInWithGoogle: (user: AuthUserProfile) => void;
+  continueAsLocalGuest: () => void;
+  signOut: () => Promise<void>;
+  openAuthScreen: () => void;
+
+  // Transactions
+  addManualTransaction: (params: {
+    accountId?: string;
+    kind: TransactionKind;
+    direction: TransactionDirection;
+    amount: number;
+    occurredAt: string;
+    merchant: string;
+    categoryId?: string;
+    subcategoryId?: string;
+    note?: string;
+    tags?: string[];
+    source?: TransactionSource;
+    referenceId?: string;
+    rawDescription?: string;
+  }) => { ok: boolean; duplicateReason?: string; transaction?: Transaction };
+
+  addInternalTransfer: (params: {
+    fromAccountId: string;
+    toAccountId: string;
+    amount: number;
+    occurredAt: string;
+    note?: string;
+  }) => { ok: boolean; error?: string };
+
+  confirmTransactionCategory: (params: {
+    transactionId: string;
+    categoryId: string;
+    subcategoryId?: string;
+    kind?: TransactionKind;
+    note?: string;
+    rememberRule?: boolean;
+  }) => void;
+
+  updateTransaction: (
+    transactionId: string,
+    patch: Partial<
+      Pick<
+        Transaction,
+        | 'merchant'
+        | 'amount'
+        | 'occurredAt'
+        | 'accountId'
+        | 'categoryId'
+        | 'subcategoryId'
+        | 'kind'
+        | 'note'
+        | 'tags'
+        | 'locationLabel'
+        | 'linkedContact'
+        | 'categoryStatus'
+      >
+    >,
+    rememberRule?: boolean
+  ) => void;
+
+  attachReceipt: (transactionId: string, attachment: Omit<TransactionAttachment, 'id' | 'createdAt'>) => void;
+  deleteTransaction: (transactionId: string) => void;
+
+  simulateBankNotification: (notification: RawBankNotification) => SimulationOutcome;
+  importCsvTransactions: (params: {
+    accountId?: string;
+    rows: {
+      occurredAt: string;
+      amount: number;
+      direction: TransactionDirection;
+      description: string;
+      referenceId?: string;
+    }[];
+  }) => { imported: number; skippedDuplicates: number };
+
+  // Accounts
+  addAccount: (params: {
+    name: string;
+    accountType: AccountType;
+    bankCode?: VietnamBankCode;
+    openingBalance: number;
+    maskedNumber?: string;
+    color: string;
+  }) => Account;
+  updateAccountBalanceSource: (accountId: string, openingBalance: number) => void;
+
+  // Categories & Rules
+  addCustomCategory: (params: {
+    name: string;
+    appliesTo: CategoryScope;
+    parentId?: string;
+    color: string;
+    icon: string;
+  }) => void;
+  addRule: (rule: Omit<CategorizationRule, 'id' | 'hitCount' | 'createdAt' | 'updatedAt'>) => void;
+  toggleRule: (ruleId: string) => void;
+  deleteRule: (ruleId: string) => void;
+
+  // Budgets & Anomalies
+  addBudget: (budget: Omit<Budget, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  toggleBudgetAlerts: (budgetId: string) => void;
+  deleteBudget: (budgetId: string) => void;
+  updateAnomalyConfig: (patch: Partial<AnomalyConfig>) => void;
+  dismissAnomaly: (anomalyId: string) => void;
+  restoreDismissedAnomalies: () => void;
+
+  // Settings & Security
+  toggleAllowedBankApp: (bankCode: VietnamBankCode) => void;
+  linkBankAppAccount: (bankCode: VietnamBankCode, accountId: string) => void;
+  updateNotificationSettings: (patch: Partial<MoneyTrackerState['notificationSettings']>) => void;
+  toggleTheme: () => void;
+  togglePrivacyBlur: () => void;
+  setTier: (tier: SubscriptionTier) => void;
+  setPasscode: (passcode: string | null) => Promise<void>;
+  unlockVault: (passcode: string) => Promise<boolean>;
+  lockVaultNow: () => void;
+  recordAudit: (action: string, entityType: string, summary: string, entityId?: string) => void;
+  clearAllData: () => void;
+}
+
+const MoneyTrackerContext = createContext<MoneyTrackerContextValue | null>(null);
+
+function detectDefaultLanguage(): AppLanguage {
+  try {
+    const saved = localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === 'vi' || saved === 'en') return saved;
+  } catch {
+    // ignore
+  }
+  if (typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('en')) {
+    return 'en';
+  }
+  return 'vi';
+}
+
+function loadState(): MoneyTrackerState {
+  try {
+    // Clear legacy v1 demo seed automatically so existing APK upgrades start strictly clean (0 VND)
+    if (localStorage.getItem(LEGACY_DEMO_STORAGE_KEY)) {
+      localStorage.removeItem(LEGACY_DEMO_STORAGE_KEY);
+    }
+
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as MoneyTrackerState;
+      if (parsed && parsed.version === 2 && Array.isArray(parsed.accounts)) {
+        return {
+          ...parsed,
+          language: parsed.language === 'en' ? 'en' : 'vi',
+        };
+      }
+    }
+  } catch {
+    // Fallback to fresh empty state
+  }
+  return createEmptyInitialState(detectDefaultLanguage());
+}
+
+export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [state, setState] = useState<MoneyTrackerState>(() => loadState());
+  const [isLocked, setIsLocked] = useState<boolean>(() => {
+    const initial = loadState();
+    return Boolean(initial.securitySettings.passcodeEnabled && initial.securitySettings.passcodeHash);
+  });
+  const [activeToast, setActiveToast] = useState<ActiveOneTapToast | null>(null);
+
+  // Persist to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(LANG_STORAGE_KEY, state.language);
+    } catch {
+      // Ignore quota issues in restricted environments
+    }
+  }, [state]);
+
+  // Apply light/dark theme & lang attribute to <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    root.lang = state.language;
+    if (state.theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [state.theme, state.language]);
+
+  const lang: AppLanguage = state.language;
+  const t: Translations = TRANSLATIONS[lang];
+  const catLabel = useCallback(
+    (category?: Category) => getCategoryDisplayName(category, lang),
+    [lang]
+  );
+
+  const appendAudit = (
+    prev: MoneyTrackerState,
+    action: string,
+    entityType: string,
+    summary: string,
+    entityId?: string
+  ): AuditLogEntry[] => {
+    const entry: AuditLogEntry = {
+      id: generateId('aud'),
+      action,
+      entityType,
+      entityId,
+      summary,
+      createdAt: new Date().toISOString(),
+    };
+    return [entry, ...prev.auditLogs].slice(0, 120);
+  };
+
+  const recordAudit = useCallback(
+    (action: string, entityType: string, summary: string, entityId?: string) => {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(prev, action, entityType, summary, entityId),
+      }));
+    },
+    []
+  );
+
+  const dismissToast = useCallback(() => setActiveToast(null), []);
+
+  // Auth & Language actions
+  const setLanguage = useCallback((nextLang: AppLanguage) => {
+    setState((prev) => ({ ...prev, language: nextLang }));
+  }, []);
+
+  const setGoogleWebClientId = useCallback((clientId: string) => {
+    setState((prev) => ({ ...prev, googleWebClientId: clientId.trim() || undefined }));
+  }, []);
+
+  const completeSignInWithGoogle = useCallback((user: AuthUserProfile) => {
+    setState((prev) => ({
+      ...prev,
+      user,
+      hasCompletedOnboarding: true,
+      auditLogs: appendAudit(
+        prev,
+        'GOOGLE_SIGNED_IN',
+        'auth',
+        `Linked Google account (${user.email}).`,
+        user.id
+      ),
+    }));
+  }, []);
+
+  const continueAsLocalGuest = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      hasCompletedOnboarding: true,
+    }));
+  }, []);
+
+  const openAuthScreen = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      hasCompletedOnboarding: false,
+    }));
+  }, []);
+
+  const signOut = useCallback(async () => {
+    await performGoogleSignOut();
+    setState((prev) => ({
+      ...prev,
+      user: null,
+      hasCompletedOnboarding: false,
+      auditLogs: appendAudit(prev, 'SIGNED_OUT', 'auth', 'Signed out of Google account.'),
+    }));
+  }, []);
+
+  const makeDefaultCashWallet = (language: AppLanguage): Account => {
+    const now = new Date().toISOString();
+    return {
+      id: generateId('acc'),
+      name: language === 'vi' ? 'Ví tiền mặt' : 'Cash Wallet',
+      accountType: 'cash',
+      currency: 'VND',
+      openingBalance: 0,
+      balanceSource: 'manual',
+      syncStatus: 'manual',
+      color: '#10B981',
+      icon: 'wallet',
+      includeInNetWorth: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+  };
+
+  const addManualTransaction = useCallback<MoneyTrackerContextValue['addManualTransaction']>(
+    (params) => {
+      const now = new Date().toISOString();
+      const existingAcc = params.accountId
+        ? state.accounts.find((a) => a.id === params.accountId)
+        : state.accounts[0];
+
+      const autoCreatedAccount = existingAcc ? null : makeDefaultCashWallet(state.language);
+      const resolvedAccountId = existingAcc?.id ?? autoCreatedAccount!.id;
+      const rawDesc = params.rawDescription ?? params.note ?? params.merchant;
+
+      const dup = checkDuplicateTransaction(
+        {
+          accountId: resolvedAccountId,
+          direction: params.direction,
+          amount: params.amount,
+          occurredAt: params.occurredAt,
+          rawDescription: rawDesc,
+          referenceId: params.referenceId,
+        },
+        state.transactions
+      );
+      if (dup.isDuplicate && params.source && params.source !== 'manual') {
+        return { ok: false, duplicateReason: dup.reason };
+      }
+
+      const tx: Transaction = {
+        id: generateId('tx'),
+        accountId: resolvedAccountId,
+        kind: params.kind,
+        direction: params.direction,
+        amount: Math.round(params.amount),
+        currency: 'VND',
+        occurredAt: params.occurredAt,
+        merchant: params.merchant.trim() || (state.language === 'vi' ? 'Giao dịch' : 'Transaction'),
+        rawDescription: rawDesc,
+        referenceId: params.referenceId,
+        categoryId: params.categoryId,
+        subcategoryId: params.subcategoryId,
+        categoryStatus: params.categoryId ? 'confirmed' : 'pending',
+        note: params.note ?? '',
+        tags: params.tags ?? [],
+        attachments: [],
+        source: params.source ?? 'manual',
+        fingerprint: buildTransactionFingerprint({
+          accountId: resolvedAccountId,
+          direction: params.direction,
+          amount: params.amount,
+          occurredAt: params.occurredAt,
+          rawDescription: rawDesc,
+          referenceId: params.referenceId,
+        }),
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        accounts: autoCreatedAccount ? [...prev.accounts, autoCreatedAccount] : prev.accounts,
+        transactions: [tx, ...prev.transactions],
+      }));
+
+      return { ok: true, transaction: tx };
+    },
+    [state.accounts, state.language, state.transactions]
+  );
+
+  const addInternalTransfer = useCallback<MoneyTrackerContextValue['addInternalTransfer']>(
+    (params) => {
+      const fromAccount = state.accounts.find((a) => a.id === params.fromAccountId);
+      const toAccount = state.accounts.find((a) => a.id === params.toAccountId);
+      if (!fromAccount || !toAccount) {
+        return {
+          ok: false,
+          error:
+            state.language === 'vi'
+              ? 'Vui lòng chọn 2 tài khoản nguồn và đích hợp lệ.'
+              : 'Please select valid source and destination accounts.',
+        };
+      }
+      try {
+        const [outTx, inTx] = createInternalTransferPair({
+          fromAccount,
+          toAccount,
+          amount: params.amount,
+          occurredAt: params.occurredAt,
+          note: params.note,
+        });
+        setState((prev) => ({
+          ...prev,
+          transactions: [outTx, inTx, ...prev.transactions],
+          auditLogs: appendAudit(
+            prev,
+            'INTERNAL_TRANSFER',
+            'transaction',
+            `Internal transfer ${Math.round(params.amount).toLocaleString()} VND (${fromAccount.name} → ${toAccount.name}).`,
+            outTx.transferGroupId
+          ),
+        }));
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Transfer failed.' };
+      }
+    },
+    [state.accounts, state.language]
+  );
+
+  const confirmTransactionCategory = useCallback<
+    MoneyTrackerContextValue['confirmTransactionCategory']
+  >(({ transactionId, categoryId, subcategoryId, kind, note, rememberRule }) => {
+    const now = new Date().toISOString();
+    setState((prev) => {
+      const target = prev.transactions.find((t) => t.id === transactionId);
+      if (!target) return prev;
+
+      const resolvedKind: TransactionKind =
+        kind ??
+        (categoryId === 'exp_transfers'
+          ? 'external_transfer'
+          : target.direction === 'inflow'
+            ? categoryId === 'inc_refunds'
+              ? 'refund'
+              : 'income'
+            : 'expense');
+
+      const nextTransactions = prev.transactions.map((t) =>
+        t.id === transactionId
+          ? {
+              ...t,
+              categoryId,
+              subcategoryId,
+              kind: resolvedKind,
+              note: note !== undefined ? note : t.note,
+              categoryStatus: 'confirmed' as const,
+              updatedAt: now,
+            }
+          : t
+      );
+
+      let nextRules = prev.rules;
+      if (rememberRule && target.merchant.trim().length >= 2) {
+        const exists = prev.rules.some(
+          (r) => r.pattern.toLowerCase() === target.merchant.trim().toLowerCase()
+        );
+        if (!exists) {
+          nextRules = [
+            createRuleFromCorrection({
+              merchant: target.merchant,
+              direction: target.direction,
+              categoryId,
+              subcategoryId,
+              kind: resolvedKind,
+            }),
+            ...prev.rules,
+          ];
+        }
+      }
+
+      return {
+        ...prev,
+        transactions: nextTransactions,
+        rules: nextRules,
+      };
+    });
+
+    setActiveToast((cur) => (cur?.transaction.id === transactionId ? null : cur));
+  }, []);
+
+  const updateTransaction = useCallback<MoneyTrackerContextValue['updateTransaction']>(
+    (transactionId, patch, rememberRule) => {
+      const now = new Date().toISOString();
+      setState((prev) => {
+        const target = prev.transactions.find((t) => t.id === transactionId);
+        if (!target) return prev;
+
+        const updated: Transaction = {
+          ...target,
+          ...patch,
+          updatedAt: now,
+        };
+
+        let nextRules = prev.rules;
+        if (rememberRule && updated.categoryId && updated.merchant.trim().length >= 2) {
+          const exists = prev.rules.some(
+            (r) => r.pattern.toLowerCase() === updated.merchant.trim().toLowerCase()
+          );
+          if (!exists) {
+            nextRules = [
+              createRuleFromCorrection({
+                merchant: updated.merchant,
+                direction: updated.direction,
+                categoryId: updated.categoryId,
+                subcategoryId: updated.subcategoryId,
+                kind: updated.kind,
+              }),
+              ...prev.rules,
+            ];
+          }
+        }
+
+        return {
+          ...prev,
+          transactions: prev.transactions.map((t) => (t.id === transactionId ? updated : t)),
+          rules: nextRules,
+        };
+      });
+    },
+    []
+  );
+
+  const attachReceipt = useCallback<MoneyTrackerContextValue['attachReceipt']>(
+    (transactionId, attachment) => {
+      const now = new Date().toISOString();
+      const fullAttachment: TransactionAttachment = {
+        ...attachment,
+        id: generateId('att'),
+        createdAt: now,
+      };
+      setState((prev) => ({
+        ...prev,
+        transactions: prev.transactions.map((t) =>
+          t.id === transactionId
+            ? { ...t, attachments: [...t.attachments, fullAttachment], updatedAt: now }
+            : t
+        ),
+      }));
+    },
+    []
+  );
+
+  const deleteTransaction = useCallback((transactionId: string) => {
+    setState((prev) => {
+      const target = prev.transactions.find((t) => t.id === transactionId);
+      if (!target) return prev;
+      const now = new Date().toISOString();
+      return {
+        ...prev,
+        transactions: prev.transactions.map((t) => {
+          const match =
+            t.id === transactionId ||
+            (target.transferGroupId && t.transferGroupId === target.transferGroupId);
+          return match ? { ...t, deletedAt: now, updatedAt: now } : t;
+        }),
+        auditLogs: appendAudit(
+          prev,
+          'TRANSACTION_DELETED',
+          'transaction',
+          `Deleted "${target.merchant}" (${target.amount.toLocaleString()} VND).`,
+          transactionId
+        ),
+      };
+    });
+  }, []);
+
+  const simulateBankNotification = useCallback<MoneyTrackerContextValue['simulateBankNotification']>(
+    (notification) => {
+      const enabledPkgs = state.allowedBankApps
+        .filter((a) => a.enabled)
+        .map((a) => a.androidPackage);
+      // Allow testing in Simulator even when allowlist starts off, while still strictly blocking OTPs
+      const allowedFilter = enabledPkgs.length > 0 ? enabledPkgs : undefined;
+
+      const parsed = parseBankNotification(notification, allowedFilter);
+      if (parsed.status !== 'parsed') {
+        return {
+          status: parsed.status,
+          message: parsed.reason,
+        };
+      }
+
+      const data = parsed.data;
+      const now = new Date().toISOString();
+      const allowedEntry = state.allowedBankApps.find((a) => a.bankCode === data.bankCode);
+      let matchedAccount =
+        state.accounts.find((a) => a.id === allowedEntry?.linkedAccountId) ??
+        state.accounts.find((a) => a.bankCode === data.bankCode);
+
+      let newlyCreatedAcc: Account | null = null;
+      if (!matchedAccount) {
+        newlyCreatedAcc = {
+          id: generateId('acc'),
+          name: data.bankName,
+          bankCode: data.bankCode,
+          accountType: 'bank',
+          currency: 'VND',
+          maskedNumber: data.maskedAccount,
+          openingBalance: 0,
+          balanceSource: 'simulated',
+          syncStatus: 'simulated',
+          color: '#059669',
+          icon: 'landmark',
+          includeInNetWorth: true,
+          createdAt: now,
+          updatedAt: now,
+        };
+        matchedAccount = newlyCreatedAcc;
+      }
+
+      const dup = checkDuplicateTransaction(
+        {
+          accountId: matchedAccount.id,
+          direction: data.direction,
+          amount: data.amount,
+          occurredAt: data.occurredAt,
+          rawDescription: data.rawDescription,
+          referenceId: data.referenceId,
+        },
+        state.transactions
+      );
+
+      if (dup.isDuplicate) {
+        return {
+          status: 'duplicate',
+          message: dup.reason ?? 'Duplicate transaction skipped.',
+        };
+      }
+
+      const suggestion = suggestCategory(
+        {
+          merchant: data.merchant,
+          rawDescription: data.rawDescription,
+          direction: data.direction,
+          amount: data.amount,
+          accountId: matchedAccount.id,
+        },
+        {
+          rules: state.rules,
+          history: state.transactions,
+          accounts: newlyCreatedAcc ? [...state.accounts, newlyCreatedAcc] : state.accounts,
+        }
+      );
+
+      const tx: Transaction = {
+        id: generateId('tx'),
+        accountId: matchedAccount.id,
+        kind: suggestion.suggestedKind,
+        direction: data.direction,
+        amount: data.amount,
+        currency: 'VND',
+        occurredAt: data.occurredAt,
+        merchant: data.merchant,
+        rawDescription: data.rawDescription,
+        referenceId: data.referenceId,
+        categoryId: suggestion.categoryId,
+        subcategoryId: suggestion.subcategoryId,
+        categoryStatus: 'pending',
+        suggestion,
+        note: '',
+        tags: [],
+        attachments: [],
+        source: 'simulated_notification',
+        fingerprint: buildTransactionFingerprint({
+          accountId: matchedAccount.id,
+          direction: data.direction,
+          amount: data.amount,
+          occurredAt: data.occurredAt,
+          rawDescription: data.rawDescription,
+          referenceId: data.referenceId,
+        }),
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        accounts: newlyCreatedAcc ? [...prev.accounts, newlyCreatedAcc] : prev.accounts,
+        transactions: [tx, ...prev.transactions],
+        auditLogs: appendAudit(
+          prev,
+          'SIMULATED_NOTIFICATION_PARSED',
+          'transaction',
+          `[SIMULATION] Parsed ${data.bankName} (${data.direction === 'inflow' ? '+' : '-'}${data.amount.toLocaleString()} VND) locally.`,
+          tx.id
+        ),
+      }));
+
+      if (state.notificationSettings.oneTapEnabled) {
+        setActiveToast({
+          transaction: tx,
+          bankName: data.bankName,
+          isSimulation: true,
+        });
+        if (isNativeAndroidApp()) {
+          void fireNativeAndroidOneTapNotification({
+            draftId: tx.id,
+            bankName: data.bankName,
+            merchant: data.merchant,
+            amount: data.amount,
+          });
+        }
+      }
+
+      return {
+        status: 'created',
+        message: `Draft created from simulated ${data.bankName} notification (${Math.round(suggestion.confidence * 100)}%).`,
+        transaction: tx,
+      };
+    },
+    [state.accounts, state.allowedBankApps, state.notificationSettings.oneTapEnabled, state.rules, state.transactions]
+  );
+
+  // Sync allowlisted banking packages to Android SharedPreferences
+  useEffect(() => {
+    const enabledPkgs = state.allowedBankApps
+      .filter((a) => a.enabled)
+      .map((a) => a.androidPackage);
+    void syncAllowedPackagesToAndroid(enabledPkgs);
+  }, [state.allowedBankApps]);
+
+  // Subscribe to native Android NotificationListenerService drafts & One-Tap shade actions
+  useEffect(() => {
+    if (!isNativeAndroidApp()) return;
+    let cleanup: (() => void) | undefined;
+
+    void subscribeNativeAndroidEvents({
+      onDraft: (event) => {
+        setState((prev) => {
+          const allowedPkgs = prev.allowedBankApps
+            .filter((a) => a.enabled)
+            .map((a) => a.androidPackage);
+          const parsed = parseBankNotification(
+            {
+              packageName: event.packageName,
+              title: event.title,
+              body: event.body,
+              receivedAt: new Date(event.receivedAtMs || Date.now()).toISOString(),
+            },
+            allowedPkgs
+          );
+          if (parsed.status !== 'parsed') return prev;
+          const data = parsed.data;
+          const now = new Date().toISOString();
+          const allowedEntry = prev.allowedBankApps.find((a) => a.bankCode === data.bankCode);
+          let matchedAccount =
+            prev.accounts.find((a) => a.id === allowedEntry?.linkedAccountId) ??
+            prev.accounts.find((a) => a.bankCode === data.bankCode);
+
+          let nextAccounts = prev.accounts;
+          if (!matchedAccount) {
+            matchedAccount = {
+              id: generateId('acc'),
+              name: data.bankName,
+              bankCode: data.bankCode,
+              accountType: 'bank',
+              currency: 'VND',
+              maskedNumber: data.maskedAccount,
+              openingBalance: 0,
+              balanceSource: 'manual',
+              syncStatus: 'manual',
+              color: '#059669',
+              icon: 'landmark',
+              includeInNetWorth: true,
+              createdAt: now,
+              updatedAt: now,
+            };
+            nextAccounts = [...prev.accounts, matchedAccount];
+          }
+
+          const dup = checkDuplicateTransaction(
+            {
+              accountId: matchedAccount.id,
+              direction: data.direction,
+              amount: data.amount,
+              occurredAt: data.occurredAt,
+              rawDescription: data.rawDescription,
+              referenceId: data.referenceId,
+            },
+            prev.transactions
+          );
+          if (dup.isDuplicate) return prev;
+
+          const suggestion = suggestCategory(
+            {
+              merchant: data.merchant,
+              rawDescription: data.rawDescription,
+              direction: data.direction,
+              amount: data.amount,
+              accountId: matchedAccount.id,
+            },
+            { rules: prev.rules, history: prev.transactions, accounts: nextAccounts }
+          );
+
+          const tx: Transaction = {
+            id: event.draftId || generateId('tx'),
+            accountId: matchedAccount.id,
+            kind: suggestion.suggestedKind,
+            direction: data.direction,
+            amount: data.amount,
+            currency: 'VND',
+            occurredAt: data.occurredAt,
+            merchant: data.merchant,
+            rawDescription: data.rawDescription,
+            referenceId: data.referenceId,
+            categoryId: suggestion.categoryId,
+            subcategoryId: suggestion.subcategoryId,
+            categoryStatus: 'pending',
+            suggestion,
+            note: '',
+            tags: [],
+            attachments: [],
+            source: 'android_notification',
+            fingerprint: buildTransactionFingerprint({
+              accountId: matchedAccount.id,
+              direction: data.direction,
+              amount: data.amount,
+              occurredAt: data.occurredAt,
+              rawDescription: data.rawDescription,
+              referenceId: data.referenceId,
+            }),
+            createdAt: now,
+            updatedAt: now,
+          };
+
+          return {
+            ...prev,
+            accounts: nextAccounts,
+            transactions: [tx, ...prev.transactions],
+            auditLogs: appendAudit(
+              prev,
+              'ANDROID_NOTIFICATION_CAPTURED',
+              'transaction',
+              `Captured ${data.bankName} notification locally (${data.direction === 'inflow' ? '+' : '-'}${data.amount.toLocaleString()} VND).`,
+              tx.id
+            ),
+          };
+        });
+      },
+      onAction: (action) => {
+        if (!action.draftId) return;
+        const now = new Date().toISOString();
+        setState((prev) => ({
+          ...prev,
+          transactions: prev.transactions.map((t) => {
+            if (t.id !== action.draftId) return t;
+            const nextCat = action.categoryId || t.categoryId || 'exp_other';
+            const nextKind: TransactionKind =
+              nextCat === 'exp_transfers'
+                ? 'external_transfer'
+                : t.direction === 'inflow'
+                  ? 'income'
+                  : 'expense';
+            return {
+              ...t,
+              categoryId: nextCat,
+              kind: nextKind,
+              note: action.note ? action.note : t.note,
+              categoryStatus: 'confirmed' as const,
+              updatedAt: now,
+            };
+          }),
+        }));
+        setActiveToast((cur) => (cur?.transaction.id === action.draftId ? null : cur));
+      },
+    }).then((fn) => {
+      cleanup = fn;
+    });
+
+    return () => {
+      cleanup?.();
+    };
+  }, []);
+
+  const importCsvTransactions = useCallback<MoneyTrackerContextValue['importCsvTransactions']>(
+    ({ accountId, rows }) => {
+      const now = new Date().toISOString();
+      const existingAcc = accountId
+        ? state.accounts.find((a) => a.id === accountId)
+        : state.accounts[0];
+      const autoAcc = existingAcc
+        ? null
+        : {
+            id: generateId('acc'),
+            name: state.language === 'vi' ? 'Tài khoản ngân hàng (CSV)' : 'Imported Bank Account',
+            accountType: 'bank' as const,
+            currency: 'VND' as const,
+            openingBalance: 0,
+            balanceSource: 'manual' as const,
+            syncStatus: 'manual' as const,
+            color: '#2563EB',
+            icon: 'landmark',
+            includeInNetWorth: true,
+            createdAt: now,
+            updatedAt: now,
+          };
+      const resolvedAccountId = existingAcc?.id ?? autoAcc!.id;
+
+      let imported = 0;
+      let skippedDuplicates = 0;
+      const created: Transaction[] = [];
+      const workingPool = [...state.transactions];
+
+      for (const row of rows) {
+        const dup = checkDuplicateTransaction(
+          {
+            accountId: resolvedAccountId,
+            direction: row.direction,
+            amount: row.amount,
+            occurredAt: row.occurredAt,
+            rawDescription: row.description,
+            referenceId: row.referenceId,
+          },
+          workingPool
+        );
+
+        if (dup.isDuplicate) {
+          skippedDuplicates++;
+          continue;
+        }
+
+        const merchant = row.description.slice(0, 44).trim() || 'Imported Transaction';
+        const suggestion = suggestCategory(
+          {
+            merchant,
+            rawDescription: row.description,
+            direction: row.direction,
+            amount: row.amount,
+            accountId: resolvedAccountId,
+          },
+          {
+            rules: state.rules,
+            history: workingPool,
+            accounts: autoAcc ? [...state.accounts, autoAcc] : state.accounts,
+          }
+        );
+
+        const tx: Transaction = {
+          id: generateId('tx'),
+          accountId: resolvedAccountId,
+          kind: suggestion.suggestedKind,
+          direction: row.direction,
+          amount: Math.round(row.amount),
+          currency: 'VND',
+          occurredAt: row.occurredAt,
+          merchant,
+          rawDescription: row.description,
+          referenceId: row.referenceId,
+          categoryId: suggestion.categoryId,
+          subcategoryId: suggestion.subcategoryId,
+          categoryStatus: suggestion.needsUserConfirmation ? 'pending' : 'auto_confirmed',
+          suggestion,
+          note: '',
+          tags: ['csv-import'],
+          attachments: [],
+          source: 'csv_import',
+          fingerprint: buildTransactionFingerprint({
+            accountId: resolvedAccountId,
+            direction: row.direction,
+            amount: row.amount,
+            occurredAt: row.occurredAt,
+            rawDescription: row.description,
+            referenceId: row.referenceId,
+          }),
+          createdAt: now,
+          updatedAt: now,
+        };
+        created.push(tx);
+        workingPool.push(tx);
+        imported++;
+      }
+
+      if (created.length > 0) {
+        setState((prev) => ({
+          ...prev,
+          accounts: autoAcc ? [...prev.accounts, autoAcc] : prev.accounts,
+          transactions: [...created, ...prev.transactions],
+          auditLogs: appendAudit(
+            prev,
+            'CSV_IMPORTED',
+            'account',
+            `Imported ${imported} transactions from CSV (${skippedDuplicates} duplicates skipped).`,
+            resolvedAccountId
+          ),
+        }));
+      }
+
+      return { imported, skippedDuplicates };
+    },
+    [state.accounts, state.language, state.rules, state.transactions]
+  );
+
+  const addAccount = useCallback<MoneyTrackerContextValue['addAccount']>((params) => {
+    const now = new Date().toISOString();
+    const account: Account = {
+      id: generateId('acc'),
+      name: params.name.trim(),
+      accountType: params.accountType,
+      bankCode: params.bankCode,
+      currency: 'VND',
+      maskedNumber: params.maskedNumber?.trim() || undefined,
+      openingBalance: Math.round(params.openingBalance),
+      balanceSource: 'manual',
+      syncStatus: 'manual',
+      color: params.color,
+      icon:
+        params.accountType === 'cash'
+          ? 'wallet'
+          : params.accountType === 'credit_card'
+            ? 'credit-card'
+            : params.accountType === 'e_wallet'
+              ? 'smartphone'
+              : 'landmark',
+      includeInNetWorth: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setState((prev) => ({
+      ...prev,
+      accounts: [...prev.accounts, account],
+      auditLogs: appendAudit(prev, 'ACCOUNT_CREATED', 'account', `Created account "${account.name}".`, account.id),
+    }));
+    return account;
+  }, []);
+
+  const updateAccountBalanceSource = useCallback((accountId: string, openingBalance: number) => {
+    const now = new Date().toISOString();
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((a) =>
+        a.id === accountId ? { ...a, openingBalance: Math.round(openingBalance), updatedAt: now } : a
+      ),
+      auditLogs: appendAudit(
+        prev,
+        'ACCOUNT_BALANCE_UPDATED',
+        'account',
+        `Adjusted opening balance for account ${accountId}.`,
+        accountId
+      ),
+    }));
+  }, []);
+
+  const addCustomCategory = useCallback<MoneyTrackerContextValue['addCustomCategory']>((params) => {
+    const cat: Category = {
+      id: generateId('cat'),
+      name: params.name.trim(),
+      appliesTo: params.appliesTo,
+      parentId: params.parentId,
+      color: params.color,
+      icon: params.icon,
+      isSystem: false,
+      sortOrder: 500,
+    };
+    setState((prev) => ({
+      ...prev,
+      categories: [...prev.categories, cat],
+    }));
+  }, []);
+
+  const addRule = useCallback<MoneyTrackerContextValue['addRule']>((rule) => {
+    const now = new Date().toISOString();
+    const full: CategorizationRule = {
+      ...rule,
+      id: generateId('rule'),
+      hitCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setState((prev) => ({
+      ...prev,
+      rules: [full, ...prev.rules],
+    }));
+  }, []);
+
+  const toggleRule = useCallback((ruleId: string) => {
+    setState((prev) => ({
+      ...prev,
+      rules: prev.rules.map((r) => (r.id === ruleId ? { ...r, isEnabled: !r.isEnabled } : r)),
+    }));
+  }, []);
+
+  const deleteRule = useCallback((ruleId: string) => {
+    setState((prev) => ({
+      ...prev,
+      rules: prev.rules.filter((r) => r.id !== ruleId),
+    }));
+  }, []);
+
+  const addBudget = useCallback<MoneyTrackerContextValue['addBudget']>((budget) => {
+    const now = new Date().toISOString();
+    const full: Budget = {
+      ...budget,
+      id: generateId('bud'),
+      amountLimit: Math.round(budget.amountLimit),
+      createdAt: now,
+      updatedAt: now,
+    };
+    setState((prev) => ({
+      ...prev,
+      budgets: [...prev.budgets, full],
+    }));
+  }, []);
+
+  const toggleBudgetAlerts = useCallback((budgetId: string) => {
+    setState((prev) => ({
+      ...prev,
+      budgets: prev.budgets.map((b) =>
+        b.id === budgetId ? { ...b, alertsEnabled: !b.alertsEnabled } : b
+      ),
+    }));
+  }, []);
+
+  const deleteBudget = useCallback((budgetId: string) => {
+    setState((prev) => ({
+      ...prev,
+      budgets: prev.budgets.filter((b) => b.id !== budgetId),
+    }));
+  }, []);
+
+  const updateAnomalyConfig = useCallback((patch: Partial<AnomalyConfig>) => {
+    setState((prev) => ({
+      ...prev,
+      anomalyConfig: { ...prev.anomalyConfig, ...patch },
+    }));
+  }, []);
+
+  const dismissAnomaly = useCallback((anomalyId: string) => {
+    setState((prev) => ({
+      ...prev,
+      dismissedAnomalyIds: [...new Set([...prev.dismissedAnomalyIds, anomalyId])],
+    }));
+  }, []);
+
+  const restoreDismissedAnomalies = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      dismissedAnomalyIds: [],
+    }));
+  }, []);
+
+  const toggleAllowedBankApp = useCallback((bankCode: VietnamBankCode) => {
+    setState((prev) => ({
+      ...prev,
+      allowedBankApps: prev.allowedBankApps.map((a) =>
+        a.bankCode === bankCode ? { ...a, enabled: !a.enabled } : a
+      ),
+    }));
+  }, []);
+
+  const linkBankAppAccount = useCallback((bankCode: VietnamBankCode, accountId: string) => {
+    setState((prev) => ({
+      ...prev,
+      allowedBankApps: prev.allowedBankApps.map((a) =>
+        a.bankCode === bankCode ? { ...a, linkedAccountId: accountId || undefined } : a
+      ),
+    }));
+  }, []);
+
+  const updateNotificationSettings = useCallback(
+    (patch: Partial<MoneyTrackerState['notificationSettings']>) => {
+      setState((prev) => ({
+        ...prev,
+        notificationSettings: { ...prev.notificationSettings, ...patch },
+      }));
+    },
+    []
+  );
+
+  const toggleTheme = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      theme: prev.theme === 'dark' ? 'light' : 'dark',
+    }));
+  }, []);
+
+  const togglePrivacyBlur = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      securitySettings: {
+        ...prev.securitySettings,
+        privacyBlurBalances: !prev.securitySettings.privacyBlurBalances,
+      },
+    }));
+  }, []);
+
+  const setTier = useCallback((tier: SubscriptionTier) => {
+    setState((prev) => ({ ...prev, tier }));
+  }, []);
+
+  const setPasscode = useCallback(async (passcode: string | null) => {
+    if (!passcode) {
+      setState((prev) => ({
+        ...prev,
+        securitySettings: {
+          ...prev.securitySettings,
+          passcodeEnabled: false,
+          passcodeHash: undefined,
+        },
+        auditLogs: appendAudit(prev, 'VAULT_LOCK_DISABLED', 'security', 'Disabled local PIN lock.'),
+      }));
+      setIsLocked(false);
+      return;
+    }
+    const hashed = await hashPasscode(passcode);
+    setState((prev) => ({
+      ...prev,
+      securitySettings: {
+        ...prev.securitySettings,
+        passcodeEnabled: true,
+        passcodeHash: hashed,
+      },
+      auditLogs: appendAudit(prev, 'VAULT_LOCK_ENABLED', 'security', 'Enabled SHA-256 local PIN lock.'),
+    }));
+  }, []);
+
+  const unlockVault = useCallback(
+    async (passcode: string): Promise<boolean> => {
+      if (!state.securitySettings.passcodeHash) {
+        setIsLocked(false);
+        return true;
+      }
+      const ok = await verifyPasscode(passcode, state.securitySettings.passcodeHash);
+      if (ok) {
+        setIsLocked(false);
+        recordAudit('VAULT_UNLOCKED', 'security', 'Vault unlocked locally.');
+      }
+      return ok;
+    },
+    [recordAudit, state.securitySettings.passcodeHash]
+  );
+
+  const lockVaultNow = useCallback(() => {
+    if (state.securitySettings.passcodeEnabled && state.securitySettings.passcodeHash) {
+      setIsLocked(true);
+    }
+  }, [state.securitySettings.passcodeEnabled, state.securitySettings.passcodeHash]);
+
+  const clearAllData = useCallback(() => {
+    setState((prev) => {
+      const fresh = createEmptyInitialState(prev.language);
+      return {
+        ...fresh,
+        hasCompletedOnboarding: true,
+        user: prev.user,
+        googleWebClientId: prev.googleWebClientId,
+        theme: prev.theme,
+      };
+    });
+    setActiveToast(null);
+  }, []);
+
+  // Derived Financial Computations
+  const netWorth = useMemo(
+    () => computeNetWorthOverview(state.accounts, state.transactions),
+    [state.accounts, state.transactions]
+  );
+
+  const pendingTransactions = useMemo(
+    () =>
+      state.transactions
+        .filter((t) => !t.deletedAt && t.categoryStatus === 'pending')
+        .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()),
+    [state.transactions]
+  );
+
+  const budgetEvaluations = useMemo(
+    () => evaluateAllBudgets(state.budgets, state.transactions),
+    [state.budgets, state.transactions]
+  );
+
+  const anomalies = useMemo(
+    () =>
+      detectSpendingAnomalies({
+        transactions: state.transactions,
+        categories: state.categories,
+        config: state.anomalyConfig,
+        dismissedIds: state.dismissedAnomalyIds,
+      }),
+    [state.transactions, state.categories, state.anomalyConfig, state.dismissedAnomalyIds]
+  );
+
+  const currentMonthKey = toMonthKey(new Date().toISOString());
+
+  const currentMonthReport = useMemo(
+    () =>
+      generateMonthlyReport({
+        monthKey: currentMonthKey,
+        accounts: state.accounts,
+        transactions: state.transactions,
+        categories: state.categories,
+        budgets: state.budgets,
+      }),
+    [currentMonthKey, state.accounts, state.transactions, state.categories, state.budgets]
+  );
+
+  const getReportForMonth = useCallback(
+    (monthKey: string) =>
+      generateMonthlyReport({
+        monthKey,
+        accounts: state.accounts,
+        transactions: state.transactions,
+        categories: state.categories,
+        budgets: state.budgets,
+      }),
+    [state.accounts, state.transactions, state.categories, state.budgets]
+  );
+
+  const value: MoneyTrackerContextValue = {
+    state,
+    t,
+    lang,
+    catLabel,
+    isLocked,
+    activeToast,
+    dismissToast,
+    netWorth,
+    pendingTransactions,
+    budgetEvaluations,
+    anomalies,
+    currentMonthReport,
+    getReportForMonth,
+    setLanguage,
+    setGoogleWebClientId,
+    completeSignInWithGoogle,
+    continueAsLocalGuest,
+    signOut,
+    openAuthScreen,
+    addManualTransaction,
+    addInternalTransfer,
+    confirmTransactionCategory,
+    updateTransaction,
+    attachReceipt,
+    deleteTransaction,
+    simulateBankNotification,
+    importCsvTransactions,
+    addAccount,
+    updateAccountBalanceSource,
+    addCustomCategory,
+    addRule,
+    toggleRule,
+    deleteRule,
+    addBudget,
+    toggleBudgetAlerts,
+    deleteBudget,
+    updateAnomalyConfig,
+    dismissAnomaly,
+    restoreDismissedAnomalies,
+    toggleAllowedBankApp,
+    linkBankAppAccount,
+    updateNotificationSettings,
+    toggleTheme,
+    togglePrivacyBlur,
+    setTier,
+    setPasscode,
+    unlockVault,
+    lockVaultNow,
+    recordAudit,
+    clearAllData,
+  };
+
+  return <MoneyTrackerContext.Provider value={value}>{children}</MoneyTrackerContext.Provider>;
+};
+
+export function useMoneyTracker(): MoneyTrackerContextValue {
+  const ctx = useContext(MoneyTrackerContext);
+  if (!ctx) throw new Error('useMoneyTracker must be used within MoneyTrackerProvider');
+  return ctx;
+}

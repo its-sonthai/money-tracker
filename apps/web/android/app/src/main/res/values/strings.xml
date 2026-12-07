@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Money Tracker</string>
+    <string name="title_activity_main">Money Tracker</string>
+    <string name="package_name">com.moneytracker.app</string>
+    <string name="custom_url_scheme">com.moneytracker.app</string>
+    <!-- Fill your Google Cloud / Firebase Web Application OAuth Client ID (xxx.apps.googleusercontent.com) -->
+    <string name="google_web_client_id"></string>
+</resources>
