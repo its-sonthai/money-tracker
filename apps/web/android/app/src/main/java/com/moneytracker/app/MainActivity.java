@@ -16,19 +16,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MoneyTrackerNativePlugin.class);
         super.onCreate(savedInstanceState);
 
-        // Clean edge-to-edge system bar handling for Android 15/16/17 (prevents status bar & punch-hole overlap)
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        getWindow().setStatusBarColor(Color.parseColor("#090B0E"));
-        getWindow().setNavigationBarColor(Color.parseColor("#090B0E"));
-
-        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
-                getWindow(),
-                getWindow().getDecorView()
-        );
-        if (controller != null) {
-            controller.setAppearanceLightStatusBars(false);
-            controller.setAppearanceLightNavigationBars(false);
-        }
+        applyDarkSystemBars();
 
         View rootView = findViewById(android.R.id.content);
         if (rootView != null) {
@@ -41,6 +30,28 @@ public class MainActivity extends BridgeActivity {
                 return WindowInsetsCompat.CONSUMED;
             });
             ViewCompat.requestApplyInsets(rootView);
+            // Re-assert light status/nav bar icons after splash screen transition on Android 15-17
+            rootView.post(this::applyDarkSystemBars);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyDarkSystemBars();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyDarkSystemBars() {
+        getWindow().setStatusBarColor(Color.parseColor("#090B0E"));
+        getWindow().setNavigationBarColor(Color.parseColor("#090B0E"));
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
+                getWindow(),
+                getWindow().getDecorView()
+        );
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(false);
+            controller.setAppearanceLightNavigationBars(false);
         }
     }
 }

@@ -104,8 +104,9 @@ export async function performGoogleSignIn(savedClientId?: string): Promise<Googl
         },
       };
     } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('MISSING_CLIENT_ID')) {
+      if (code === 'MISSING_CLIENT_ID' || msg.includes('MISSING_CLIENT_ID') || msg.includes('not configured')) {
         return {
           ok: false,
           errorCode: 'MISSING_CLIENT_ID',
