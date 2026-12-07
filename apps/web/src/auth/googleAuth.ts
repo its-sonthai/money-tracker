@@ -113,7 +113,7 @@ export async function performGoogleSignIn(savedClientId?: string): Promise<Googl
           errorMessage: msg,
         };
       }
-      if (/cancel/i.test(msg)) {
+      if (code === 'CANCELLED' || /cancel/i.test(msg)) {
         return {
           ok: false,
           errorCode: 'CANCELLED',

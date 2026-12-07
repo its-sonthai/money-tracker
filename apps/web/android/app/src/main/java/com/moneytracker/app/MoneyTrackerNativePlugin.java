@@ -1,16 +1,22 @@
 package com.moneytracker.app;
 
 import android.Manifest;
+import android.accounts.AccountManager;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.view.View;
+import androidx.activity.result.ActivityResult;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.credentials.ClearCredentialStateRequest;
 import androidx.credentials.Credential;
 import androidx.credentials.CredentialManager;
@@ -26,6 +32,7 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
@@ -68,6 +75,38 @@ public class MoneyTrackerNativePlugin extends Plugin {
     protected void handleOnDestroy() {
         MoneyTrackerEventBus.setListener(null);
         super.handleOnDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    @PluginMethod
+    public void setSystemBarTheme(PluginCall call) {
+        String theme = call.getString("theme", "dark");
+        boolean isLight = "light".equalsIgnoreCase(theme);
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            int bgColor = Color.parseColor(isLight ? "#F5F6F8" : "#090B0E");
+            activity.getWindow().setStatusBarColor(bgColor);
+            activity.getWindow().setNavigationBarColor(bgColor);
+
+            View rootView = activity.findViewById(android.R.id.content);
+            if (rootView != null) {
+                rootView.setBackgroundColor(bgColor);
+            }
+
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
+                    activity.getWindow(),
+                    activity.getWindow().getDecorView()
+            );
+            if (controller != null) {
+                controller.setAppearanceLightStatusBars(isLight);
+                controller.setAppearanceLightNavigationBars(isLight);
+            }
+            call.resolve();
+        });
     }
 
     @PluginMethod
@@ -168,8 +207,12 @@ public class MoneyTrackerNativePlugin extends Plugin {
     }
 
     /**
-     * Native Android Google Sign-In using Jetpack Credential Manager + GetSignInWithGoogleOption.
-     * Resolves Web Client ID from JS parameter -> strings.xml (google_web_client_id) -> google-services.json (default_web_client_id).
+     * Native Android Google Sign-In:
+     * 1. When a Web Client ID (or google-services.json) is configured -> uses Jetpack Credential Manager
+     *    (GetSignInWithGoogleOption) for full OAuth 2.0 ID token + Display Name + Google Avatar.
+     * 2. When no Web Client ID is configured yet -> opens Android's permissionless system Google
+     *    Account Picker (AccountManager.newChooseAccountIntent for "com.google") so users can link
+     *    their real on-device Google account immediately without needing GET_ACCOUNTS or Firebase setup.
      */
     @PluginMethod
     public void signInWithGoogle(PluginCall call) {
@@ -187,10 +230,7 @@ public class MoneyTrackerNativePlugin extends Plugin {
         }
 
         if (clientId.isEmpty()) {
-            call.reject(
-                    "Google Web Client ID is not configured. Add google-services.json or set google_web_client_id.",
-                    "MISSING_CLIENT_ID"
-            );
+            launchSystemGoogleAccountPicker(call);
             return;
         }
 
@@ -223,13 +263,14 @@ public class MoneyTrackerNativePlugin extends Plugin {
                                         "name",
                                         googleCred.getDisplayName() != null
                                                 ? googleCred.getDisplayName()
-                                                : googleCred.getId()
+                                                : formatNameFromEmail(googleCred.getId())
                                 );
                                 Uri pic = googleCred.getProfilePictureUri();
                                 if (pic != null) {
                                     ret.put("avatarUrl", pic.toString());
                                 }
                                 ret.put("idToken", googleCred.getIdToken());
+                                ret.put("authMode", "oauth_credential_manager");
                                 call.resolve(ret);
                             } catch (Exception e) {
                                 call.reject("Invalid Google ID token: " + e.getMessage());
@@ -241,10 +282,64 @@ public class MoneyTrackerNativePlugin extends Plugin {
 
                     @Override
                     public void onError(@NonNull GetCredentialException e) {
-                        call.reject(e.getMessage() != null ? e.getMessage() : "Google Sign-In failed");
+                        String msg = e.getMessage() != null ? e.getMessage() : "Google Sign-In failed";
+                        call.reject(msg);
                     }
                 }
         );
+    }
+
+    private void launchSystemGoogleAccountPicker(PluginCall call) {
+        try {
+            Intent pickerIntent = AccountManager.newChooseAccountIntent(
+                    null,
+                    null,
+                    new String[] { "com.google" },
+                    null,
+                    null,
+                    null,
+                    null
+            );
+            startActivityForResult(call, pickerIntent, "handleGoogleAccountPickerResult");
+        } catch (Exception e) {
+            call.reject("Unable to open Android Google account picker: " + e.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void handleGoogleAccountPickerResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+            call.reject("Google sign-in cancelled", "CANCELLED");
+            return;
+        }
+        String accountEmail = result.getData().getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+        if (accountEmail == null || accountEmail.trim().isEmpty()) {
+            call.reject("No Google account selected", "CANCELLED");
+            return;
+        }
+        String cleanEmail = accountEmail.trim();
+        JSObject ret = new JSObject();
+        ret.put("id", cleanEmail);
+        ret.put("email", cleanEmail);
+        ret.put("name", formatNameFromEmail(cleanEmail));
+        ret.put("authMode", "android_account_picker");
+        call.resolve(ret);
+    }
+
+    private String formatNameFromEmail(String email) {
+        if (email == null || email.isEmpty()) return "Google User";
+        int at = email.indexOf('@');
+        String local = at > 0 ? email.substring(0, at) : email;
+        String[] parts = local.replace('.', ' ').replace('_', ' ').replace('-', ' ').trim().split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (p.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(p.charAt(0)));
+            if (p.length() > 1) sb.append(p.substring(1));
+        }
+        return sb.length() > 0 ? sb.toString() : local;
     }
 
     @PluginMethod

@@ -44,6 +44,7 @@ import {
   isNativeAndroidApp,
   subscribeNativeAndroidEvents,
   syncAllowedPackagesToAndroid,
+  syncAndroidSystemBarTheme,
 } from '../native/androidBridge.ts';
 import { performGoogleSignOut } from '../auth/googleAuth.ts';
 import {
@@ -197,6 +198,7 @@ interface MoneyTrackerContextValue {
   toggleAllowedBankApp: (bankCode: VietnamBankCode) => void;
   linkBankAppAccount: (bankCode: VietnamBankCode, accountId: string) => void;
   updateNotificationSettings: (patch: Partial<MoneyTrackerState['notificationSettings']>) => void;
+  setTheme: (theme: 'light' | 'dark') => void;
   toggleTheme: () => void;
   togglePrivacyBlur: () => void;
   setTier: (tier: SubscriptionTier) => void;
@@ -263,7 +265,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, [state]);
 
-  // Apply light/dark theme & lang attribute to <html>
+  // Apply light/dark theme & lang attribute to <html> and sync Android system bars
   useEffect(() => {
     const root = document.documentElement;
     root.lang = state.language;
@@ -272,6 +274,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } else {
       root.classList.remove('dark');
     }
+    void syncAndroidSystemBarTheme(state.theme);
   }, [state.theme, state.language]);
 
   const lang: AppLanguage = state.language;
@@ -1233,6 +1236,10 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     []
   );
 
+  const setTheme = useCallback((theme: 'light' | 'dark') => {
+    setState((prev) => ({ ...prev, theme }));
+  }, []);
+
   const toggleTheme = useCallback(() => {
     setState((prev) => ({
       ...prev,
@@ -1415,6 +1422,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     toggleAllowedBankApp,
     linkBankAppAccount,
     updateNotificationSettings,
+    setTheme,
     toggleTheme,
     togglePrivacyBlur,
     setTier,

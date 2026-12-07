@@ -5,8 +5,10 @@ import {
   ChevronDown,
   ChevronUp,
   Globe,
+  Moon,
   ShieldCheck,
   Sparkles,
+  Sun,
   Wallet,
 } from 'lucide-react';
 import type { AppLanguage } from '@money-tracker/core';
@@ -39,6 +41,7 @@ export const AuthWelcomeScreen: React.FC = () => {
     state,
     t,
     setLanguage,
+    setTheme,
     completeSignInWithGoogle,
     continueAsLocalGuest,
     setGoogleWebClientId,
@@ -47,8 +50,8 @@ export const AuthWelcomeScreen: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showConfig, setShowConfig] = useState(false);
-  const [clientIdInput, setClientIdInput] = useState(
-    () => resolveGoogleWebClientId(state.googleWebClientId)
+  const [clientIdInput, setClientIdInput] = useState(() =>
+    resolveGoogleWebClientId(state.googleWebClientId)
   );
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -84,9 +87,9 @@ export const AuthWelcomeScreen: React.FC = () => {
       <button
         type="button"
         onClick={() => setLanguage(code)}
-        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+        className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
           active
-            ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-xs'
+            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
             : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
         }`}
       >
@@ -96,29 +99,39 @@ export const AuthWelcomeScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col justify-between px-5 py-6 sm:py-10">
-      {/* Top Language Selector Bar */}
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col justify-between px-5 py-5 sm:py-9 transition-colors duration-200">
+      {/* Top Brand Header */}
       <div className="w-full max-w-md mx-auto flex items-center justify-between">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-sm">
             <Wallet className="w-4 h-4" />
           </div>
           <span className="text-sm font-bold tracking-tight">{t.appName}</span>
         </div>
 
-        <div
-          className="inline-flex items-center gap-1 p-1 rounded-xl surface-card"
-          aria-label={t.chooseLanguage}
+        <button
+          type="button"
+          onClick={() => setTheme(state.theme === 'dark' ? 'light' : 'dark')}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl surface-card text-xs font-semibold cursor-pointer"
+          aria-label={t.chooseTheme}
         >
-          <Globe className="w-3.5 h-3.5 text-[var(--text-tertiary)] ml-1.5 mr-0.5" />
-          {renderLangButton('vi', 'Tiếng Việt')}
-          {renderLangButton('en', 'English')}
-        </div>
+          {state.theme === 'dark' ? (
+            <>
+              <Moon className="w-3.5 h-3.5 text-emerald-500" />
+              <span>{t.darkMode}</span>
+            </>
+          ) : (
+            <>
+              <Sun className="w-3.5 h-3.5 text-amber-500" />
+              <span>{t.lightMode}</span>
+            </>
+          )}
+        </button>
       </div>
 
       {/* Main Welcome & Auth Card */}
-      <div className="w-full max-w-md mx-auto my-8 space-y-6">
-        <div className="text-center space-y-3">
+      <div className="w-full max-w-md mx-auto my-6 space-y-5">
+        <div className="text-center space-y-2.5">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/12 text-emerald-500 border border-emerald-500/20">
             <ShieldCheck className="w-3.5 h-3.5" />
             {t.welcomeBadge}
@@ -127,9 +140,61 @@ export const AuthWelcomeScreen: React.FC = () => {
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{t.welcomeDesc}</p>
         </div>
 
+        {/* Quick Language & Theme Picker Card */}
+        <div className="surface-card rounded-3xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Language */}
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-tertiary)] px-1">
+              <Globe className="w-3.5 h-3.5 text-emerald-500" />
+              <span>{t.chooseLanguage}</span>
+            </div>
+            <div className="flex p-1 rounded-2xl surface-subtle gap-1">
+              {renderLangButton('vi', 'Tiếng Việt')}
+              {renderLangButton('en', 'English')}
+            </div>
+          </div>
+
+          {/* Theme (Light / Dark) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-tertiary)] px-1">
+              {state.theme === 'dark' ? (
+                <Moon className="w-3.5 h-3.5 text-emerald-500" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 text-amber-500" />
+              )}
+              <span>{t.chooseTheme}</span>
+            </div>
+            <div className="flex p-1 rounded-2xl surface-subtle gap-1">
+              <button
+                type="button"
+                onClick={() => setTheme('dark')}
+                className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  state.theme === 'dark'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                <span>{t.darkMode}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('light')}
+                className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  state.theme === 'light'
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                <span>{t.lightMode}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
         {/* Auth Card */}
-        <div className="surface-card rounded-3xl p-6 space-y-4 shadow-xl shadow-black/15">
-          {/* Primary Google Sign-In Button */}
+        <div className="surface-card rounded-3xl p-5 space-y-3.5 shadow-xl shadow-black/10">
           <button
             type="button"
             disabled={loading}
@@ -140,7 +205,6 @@ export const AuthWelcomeScreen: React.FC = () => {
             <span>{loading ? t.signingInGoogle : t.signInWithGoogle}</span>
           </button>
 
-          {/* Local Offline Option */}
           <button
             type="button"
             onClick={continueAsLocalGuest}
@@ -150,7 +214,7 @@ export const AuthWelcomeScreen: React.FC = () => {
           </button>
 
           {errorMsg && (
-            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-3.5 text-xs text-amber-500 flex items-start gap-2 leading-relaxed">
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-3.5 text-xs text-amber-600 dark:text-amber-400 flex items-start gap-2 leading-relaxed">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
                 <div className="font-semibold">{t.googleNotConfiguredTitle}</div>
@@ -159,7 +223,7 @@ export const AuthWelcomeScreen: React.FC = () => {
             </div>
           )}
 
-          {/* Expandable Google OAuth Client ID Config */}
+          {/* Expandable Optional Google OAuth Client ID Config */}
           <div className="pt-2 border-t border-[var(--border-hairline)]">
             <button
               type="button"
@@ -201,7 +265,7 @@ export const AuthWelcomeScreen: React.FC = () => {
         </div>
 
         {/* Highlights */}
-        <div className="space-y-2.5 px-1">
+        <div className="space-y-2 px-1">
           {[t.googleFeature1, t.googleFeature2, t.googleFeature3].map((feat) => (
             <div key={feat} className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
               <span className="w-5 h-5 rounded-full bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">

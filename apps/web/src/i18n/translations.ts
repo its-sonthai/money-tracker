@@ -95,6 +95,7 @@ export const TRANSLATIONS = {
     welcomeDesc:
       'Ghi chép thu chi tự động, phân loại một chạm và nắm bắt tình hình tài chính của bạn theo thời gian thực.',
     chooseLanguage: 'Ngôn ngữ hiển thị',
+    chooseTheme: 'Giao diện',
     signInWithGoogle: 'Đăng nhập bằng Google',
     signingInGoogle: 'Đang kết nối Google...',
     continueOffline: 'Tiếp tục không cần đăng nhập (Lưu cục bộ)',
@@ -418,6 +419,7 @@ export const TRANSLATIONS = {
     welcomeDesc:
       'Capture transactions automatically, categorize in one tap, and understand where every penny goes in real time.',
     chooseLanguage: 'Display Language',
+    chooseTheme: 'Appearance',
     signInWithGoogle: 'Continue with Google',
     signingInGoogle: 'Connecting to Google...',
     continueOffline: 'Continue Offline (Local Vault Only)',

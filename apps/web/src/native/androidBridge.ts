@@ -27,9 +27,11 @@ export interface NativeGoogleSignInResponse {
   name: string;
   avatarUrl?: string;
   idToken?: string;
+  authMode?: 'oauth_credential_manager' | 'android_account_picker';
 }
 
 interface MoneyTrackerNativePlugin {
+  setSystemBarTheme(options: { theme: 'light' | 'dark' }): Promise<void>;
   getPermissionStatus(): Promise<{
     notificationAccessGranted: boolean;
     postNotificationsGranted: boolean;
@@ -127,6 +129,15 @@ export async function fireNativeAndroidOneTapNotification(params: {
     return res.posted;
   } catch {
     return false;
+  }
+}
+
+export async function syncAndroidSystemBarTheme(theme: 'light' | 'dark'): Promise<void> {
+  if (!isNativeAndroidApp()) return;
+  try {
+    await MoneyTrackerNative.setSystemBarTheme({ theme });
+  } catch {
+    // Ignore when bridge unavailable
   }
 }
 
