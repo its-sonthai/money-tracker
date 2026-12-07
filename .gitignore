@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Environment & Secrets (NEVER commit OAuth keys, env files, or Firebase credentials)
+.env
+.env.local
+.env.*.local
+google-services.json
+GoogleService-Info.plist
+*.jks
+*.keystore
+
+# Android / Gradle build & machine-specific files
+apps/web/android/local.properties
+apps/web/android/.gradle/
+apps/web/android/build/
+apps/web/android/app/build/
+apps/web/android/capacitor-cordova-android-plugins/build/
+*.apk
+*.aab
+
+# IDE & OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

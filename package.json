@@ -1,0 +1,19 @@
+{
+  "name": "money-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Money Tracker - Smart Personal Finance Management App",
+  "workspaces": [
+    "packages/core",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=apps/web",
+    "build": "npm run build --workspace=packages/core && npm run build --workspace=apps/web",
+    "test": "npm run test --workspace=packages/core",
+    "typecheck": "npm run typecheck --workspace=packages/core && npm run typecheck --workspace=apps/web"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
