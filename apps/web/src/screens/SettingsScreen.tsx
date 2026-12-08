@@ -40,6 +40,7 @@ import {
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
 import { AppSelect } from '../components/AppSelect.tsx';
+import { AppDialog, type AppDialogConfig } from '../components/AppDialog.tsx';
 import { PremiumPlanModal } from '../components/PremiumPlanModal.tsx';
 import {
   getAndroidAppSigningInfo,
@@ -97,6 +98,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
   const [showDriveSetup, setShowDriveSetup] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [activeDialog, setActiveDialog] = useState<AppDialogConfig | null>(null);
 
   // New Account form
   const [showNewAcc, setShowNewAcc] = useState(false);
@@ -177,16 +179,26 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     e.target.value = '';
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = async () => {
+    reader.onload = () => {
       if (typeof reader.result !== 'string') return;
-      const passphrase = window.prompt(
-        lang === 'vi'
-          ? 'Nhập mật khẩu giải mã file sao lưu AES-256:'
-          : 'Enter passphrase to decrypt your AES-256 backup:'
-      );
-      if (!passphrase) return;
-      const res = await restoreFromEncryptedBackup(reader.result, passphrase);
-      setVaultStatus(res.message);
+      const fileContent = reader.result;
+      setActiveDialog({
+        mode: 'prompt',
+        title: t.restoreEncryptedBackup,
+        description:
+          lang === 'vi'
+            ? 'Nhập mật khẩu bạn đã đặt khi tạo bản sao lưu AES-256.'
+            : 'Enter the passphrase used to encrypt this AES-256 backup.',
+        inputType: 'password',
+        inputPlaceholder: lang === 'vi' ? 'Mật khẩu giải mã...' : 'Decryption passphrase...',
+        minLength: 4,
+        confirmLabel: lang === 'vi' ? 'Khôi phục' : 'Restore',
+        onConfirm: async (passphrase) => {
+          if (!passphrase) return;
+          const res = await restoreFromEncryptedBackup(fileContent, passphrase);
+          setVaultStatus(res.message);
+        },
+      });
     };
     reader.readAsText(file);
   };
@@ -225,25 +237,34 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     setCatName('');
   };
 
-  const handleEncryptedBackup = async () => {
-    const passphrase = window.prompt(
-      lang === 'vi'
-        ? 'Nhập mật khẩu để mã hóa bản sao lưu (AES-256-GCM):'
-        : 'Enter a strong passphrase to encrypt your vault backup (AES-256-GCM):'
-    );
-    if (!passphrase || passphrase.length < 4) return;
-    const encrypted = await encryptVaultJson(JSON.stringify(state), passphrase);
-    const blob = new Blob([JSON.stringify(encrypted, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `money-tracker-vault-encrypted-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    recordAudit('ENCRYPTED_BACKUP_EXPORTED', 'security', 'Exported AES-256-GCM encrypted backup.');
-    setVaultStatus(
-      lang === 'vi' ? 'Đã tải xuống bản sao lưu mã hóa AES-256.' : 'Encrypted AES-256 backup downloaded.'
-    );
+  const handleEncryptedBackup = () => {
+    setActiveDialog({
+      mode: 'prompt',
+      title: t.encryptedBackup,
+      description:
+        lang === 'vi'
+          ? 'Đặt mật khẩu (tối thiểu 4 ký tự) để mã hóa bản sao lưu AES-256-GCM.'
+          : 'Choose a passphrase (at least 4 characters) to encrypt your AES-256-GCM backup.',
+      inputType: 'password',
+      inputPlaceholder: lang === 'vi' ? 'Nhập mật khẩu mã hóa...' : 'Encryption passphrase...',
+      minLength: 4,
+      confirmLabel: lang === 'vi' ? 'Tải bản sao lưu' : 'Download Backup',
+      onConfirm: async (passphrase) => {
+        if (!passphrase || passphrase.length < 4) return;
+        const encrypted = await encryptVaultJson(JSON.stringify(state), passphrase);
+        const blob = new Blob([JSON.stringify(encrypted, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `money-tracker-vault-encrypted-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        recordAudit('ENCRYPTED_BACKUP_EXPORTED', 'security', 'Exported AES-256-GCM encrypted backup.');
+        setVaultStatus(
+          lang === 'vi' ? 'Đã tải xuống bản sao lưu mã hóa AES-256.' : 'Encrypted AES-256 backup downloaded.'
+        );
+      },
+    });
   };
 
   const handleExportAllCsv = () => {
@@ -274,9 +295,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
   };
 
   const handleClearData = () => {
-    if (window.confirm(t.clearAllConfirm)) {
-      clearAllData();
-    }
+    setActiveDialog({
+      mode: 'confirm',
+      tone: 'danger',
+      title: t.clearAllData,
+      description: t.clearAllConfirm,
+      confirmLabel: t.clearAllData,
+      onConfirm: () => {
+        clearAllData();
+      },
+    });
   };
 
   const userInitial =
@@ -1073,14 +1101,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const ok = window.confirm(
-                    lang === 'vi'
-                      ? 'Chuyển tài khoản về gói Miễn phí (Free)? Dữ liệu của bạn vẫn được giữ nguyên.'
-                      : 'Switch back to the Free plan? All your data remains safe.'
-                  );
-                  if (ok) setTier('free');
-                }}
+                onClick={() =>
+                  setActiveDialog({
+                    mode: 'confirm',
+                    title: lang === 'vi' ? 'Quay về gói Miễn phí?' : 'Switch to Free plan?',
+                    description:
+                      lang === 'vi'
+                        ? 'Tài khoản sẽ chuyển về gói Free (0 ₫). Toàn bộ ví và giao dịch của bạn vẫn được giữ nguyên.'
+                        : 'Your account will return to the Free plan. All wallets and transactions remain safe.',
+                    confirmLabel: lang === 'vi' ? 'Chuyển về Free' : 'Switch to Free',
+                    onConfirm: () => setTier('free'),
+                  })
+                }
                 className="text-xs font-medium text-[var(--text-tertiary)] hover:text-rose-500 cursor-pointer"
               >
                 {lang === 'vi' ? 'Quay về gói Free' : 'Switch to Free'}
@@ -1157,6 +1189,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
         onClose={() => setShowUpgradeModal(false)}
         onActivate={() => setTier('premium')}
       />
+
+      <AppDialog dialog={activeDialog} onClose={() => setActiveDialog(null)} />
 
       {/* 6. COLLAPSIBLE ADVANCED & DEVELOPER TOOLS */}
       <section className="surface-card rounded-3xl overflow-hidden">
