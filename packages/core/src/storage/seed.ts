@@ -24,6 +24,11 @@ export function createEmptyInitialState(language: AppLanguage = 'vi'): MoneyTrac
     hasCompletedOnboarding: false,
     user: null,
     googleWebClientId: undefined,
+    cloudSync: {
+      provider: 'none',
+      status: 'offline_local_only',
+      autoSyncEnabled: true,
+    },
     accounts: [],
     categories: DEFAULT_CATEGORIES,
     transactions: [],
@@ -705,6 +710,11 @@ export function createInitialSeedState(now: Date = new Date()): MoneyTrackerStat
     language: 'en',
     hasCompletedOnboarding: true,
     user: null,
+    cloudSync: {
+      provider: 'none',
+      status: 'offline_local_only',
+      autoSyncEnabled: true,
+    },
     accounts,
     categories: DEFAULT_CATEGORIES,
     transactions,

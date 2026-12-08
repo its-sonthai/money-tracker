@@ -17,3 +17,4 @@ export * from './engines/openBankingAdapter.ts';
 
 export * from './storage/crypto.ts';
 export * from './storage/seed.ts';
+export * from './storage/cloudSync.ts';

@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   BarChart3,
   BellRing,
+  Cloud,
   Globe,
   Home,
   ListOrdered,
@@ -12,6 +13,7 @@ import {
   Settings,
   Sun,
   Wallet,
+  X,
 } from 'lucide-react';
 import type { Transaction } from '@money-tracker/core';
 import { MoneyTrackerProvider, useMoneyTracker } from './store/useMoneyTracker.tsx';
@@ -67,6 +69,8 @@ const MoneyTrackerShell: React.FC = () => {
     isLocked,
     pendingTransactions,
     anomalies,
+    cloudBanner,
+    dismissCloudBanner,
     toggleTheme,
     lockVaultNow,
   } = useMoneyTracker();
@@ -330,6 +334,21 @@ const MoneyTrackerShell: React.FC = () => {
         </header>
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-10">
+          {cloudBanner && (
+            <div className="mb-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-500">
+              <div className="flex items-center gap-2 min-w-0">
+                <Cloud className="w-4 h-4 shrink-0" />
+                <span className="font-medium">{cloudBanner}</span>
+              </div>
+              <button
+                type="button"
+                onClick={dismissCloudBanner}
+                className="p-1 rounded-lg hover:bg-emerald-500/15 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           <Suspense fallback={<ScreenFallback />}>
             {activeTab === 'home' && (
               <HomeScreen

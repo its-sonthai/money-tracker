@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   buildTransactionFingerprint,
   checkDuplicateTransaction,
@@ -6,11 +14,15 @@ import {
   createEmptyInitialState,
   createInternalTransferPair,
   createRuleFromCorrection,
+  decryptVaultJson,
   detectSpendingAnomalies,
   evaluateAllBudgets,
+  extractCloudSnapshot,
   generateId,
   generateMonthlyReport,
   hashPasscode,
+  isValidCloudSnapshot,
+  mergeCloudAndLocalState,
   parseBankNotification,
   suggestCategory,
   toMonthKey,
@@ -27,6 +39,7 @@ import {
   type CategorizationRule,
   type Category,
   type CategoryScope,
+  type EncryptedVaultPayload,
   type MoneyTrackerState,
   type MonthlyFinancialReport,
   type NetWorthOverview,
@@ -46,7 +59,13 @@ import {
   syncAllowedPackagesToAndroid,
   syncAndroidSystemBarTheme,
 } from '../native/androidBridge.ts';
-import { performGoogleSignOut } from '../auth/googleAuth.ts';
+import { authorizeGoogleDriveAccess, performGoogleSignOut } from '../auth/googleAuth.ts';
+import {
+  downloadDriveVault,
+  DriveSyncError,
+  findDriveVaultFile,
+  uploadDriveVault,
+} from '../sync/googleDriveSync.ts';
 import {
   getCategoryDisplayName,
   TRANSLATIONS,
@@ -56,6 +75,7 @@ import {
 const LEGACY_DEMO_STORAGE_KEY = 'money_tracker_vault_v1';
 const STORAGE_KEY = 'money_tracker_vault_v2';
 const LANG_STORAGE_KEY = 'money_tracker_lang_v1';
+const SESSION_DRIVE_TOKEN_KEY = 'money_tracker_drive_token_session';
 
 export interface ActiveOneTapToast {
   transaction: Transaction;
@@ -84,13 +104,25 @@ interface MoneyTrackerContextValue {
   currentMonthReport: MonthlyFinancialReport;
   getReportForMonth: (monthKey: string) => MonthlyFinancialReport;
 
-  // Auth & Language
+  // Auth, Cloud Sync & Language
   setLanguage: (lang: AppLanguage) => void;
   setGoogleWebClientId: (clientId: string) => void;
-  completeSignInWithGoogle: (user: AuthUserProfile) => void;
+  completeSignInWithGoogle: (
+    user: AuthUserProfile,
+    driveAccessToken?: string,
+    driveAuthError?: string
+  ) => void;
   continueAsLocalGuest: () => void;
   signOut: () => Promise<void>;
   openAuthScreen: () => void;
+  syncDriveNow: () => Promise<{ ok: boolean; message: string }>;
+  toggleAutoCloudSync: () => void;
+  cloudBanner: string | null;
+  dismissCloudBanner: () => void;
+  restoreFromEncryptedBackup: (
+    rawJson: string,
+    passphrase: string
+  ) => Promise<{ ok: boolean; message: string }>;
 
   // Transactions
   addManualTransaction: (params: {
@@ -238,6 +270,11 @@ function loadState(): MoneyTrackerState {
         return {
           ...parsed,
           language: parsed.language === 'en' ? 'en' : 'vi',
+          cloudSync: parsed.cloudSync ?? {
+            provider: parsed.user?.provider === 'google' ? 'google_drive_appdata' : 'none',
+            status: parsed.user?.provider === 'google' ? 'auth_required' : 'offline_local_only',
+            autoSyncEnabled: true,
+          },
         };
       }
     }
@@ -247,13 +284,42 @@ function loadState(): MoneyTrackerState {
   return createEmptyInitialState(detectDefaultLanguage());
 }
 
+function readSessionDriveToken(): string | null {
+  try {
+    return sessionStorage.getItem(SESSION_DRIVE_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionDriveToken(token: string | null): void {
+  try {
+    if (token) {
+      sessionStorage.setItem(SESSION_DRIVE_TOKEN_KEY, token);
+    } else {
+      sessionStorage.removeItem(SESSION_DRIVE_TOKEN_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<MoneyTrackerState>(() => loadState());
+  const stateRef = useRef<MoneyTrackerState>(state);
+  stateRef.current = state;
+
+  const driveTokenRef = useRef<string | null>(readSessionDriveToken());
+  const suppressAutoUploadRef = useRef<boolean>(false);
+  const lastUploadedRevRef = useRef<string>('');
+
   const [isLocked, setIsLocked] = useState<boolean>(() => {
     const initial = loadState();
     return Boolean(initial.securitySettings.passcodeEnabled && initial.securitySettings.passcodeHash);
   });
   const [activeToast, setActiveToast] = useState<ActiveOneTapToast | null>(null);
+  const [cloudBanner, setCloudBanner] = useState<string | null>(null);
+  const dismissCloudBanner = useCallback(() => setCloudBanner(null), []);
 
   // Persist to localStorage
   useEffect(() => {
@@ -323,20 +389,348 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setState((prev) => ({ ...prev, googleWebClientId: clientId.trim() || undefined }));
   }, []);
 
-  const completeSignInWithGoogle = useCallback((user: AuthUserProfile) => {
+  const runDriveTwoWaySync = useCallback(
+    async (accessToken: string): Promise<{ ok: boolean; message: string }> => {
+      const current = stateRef.current;
+      const isVi = current.language === 'vi';
+      setState((prev) => ({
+        ...prev,
+        cloudSync: {
+          ...prev.cloudSync,
+          provider: 'google_drive_appdata',
+          status: 'restoring',
+          lastError: undefined,
+        },
+      }));
+
+      try {
+        const existingFile = await findDriveVaultFile(accessToken);
+        let workingState = stateRef.current;
+        let fileId = existingFile?.id;
+        let restoredSummaryMsg: string | null = null;
+
+        if (existingFile) {
+          const cloudSnapshot = await downloadDriveVault(accessToken, existingFile.id);
+          const { mergedState, summary } = mergeCloudAndLocalState(workingState, cloudSnapshot);
+          workingState = mergedState;
+
+          suppressAutoUploadRef.current = true;
+          setState((prev) => ({
+            ...mergedState,
+            user: prev.user,
+            googleWebClientId: prev.googleWebClientId,
+            hasCompletedOnboarding: prev.hasCompletedOnboarding,
+            securitySettings: prev.securitySettings,
+            allowedBankApps: prev.allowedBankApps,
+            cloudSync: {
+              ...prev.cloudSync,
+              provider: 'google_drive_appdata',
+              status: summary.mode === 'merged_both' ? 'syncing' : 'synced',
+              driveFileId: existingFile.id,
+              lastSyncedAt: existingFile.modifiedTime ?? new Date().toISOString(),
+              lastError: undefined,
+            },
+            auditLogs: appendAudit(
+              prev,
+              summary.mode === 'restored_from_cloud' ? 'DRIVE_DATA_RESTORED' : 'DRIVE_DATA_MERGED',
+              'cloud_sync',
+              `Google Drive AppData ${summary.mode === 'restored_from_cloud' ? 'restored' : 'merged'} (${summary.totalAccounts} accounts, ${summary.totalTransactions} transactions).`
+            ),
+          }));
+
+          restoredSummaryMsg =
+            summary.mode === 'restored_from_cloud'
+              ? isVi
+                ? `Đã tự động khôi phục ${summary.totalAccounts} ví và ${summary.totalTransactions} giao dịch từ Google Drive.`
+                : `Automatically restored ${summary.totalAccounts} account(s) and ${summary.totalTransactions} transaction(s) from Google Drive.`
+              : isVi
+                ? `Đã gộp & đồng bộ ${summary.totalTransactions} giao dịch với Google Drive.`
+                : `Merged & synced ${summary.totalTransactions} transaction(s) with Google Drive.`;
+
+          // Always push merged result back so cloud stays 100% up-to-date
+          if (summary.mode === 'merged_both') {
+            const uploaded = await uploadDriveVault(
+              accessToken,
+              extractCloudSnapshot(workingState),
+              existingFile.id
+            );
+            fileId = uploaded.fileId;
+            setState((prev) => ({
+              ...prev,
+              cloudSync: {
+                ...prev.cloudSync,
+                provider: 'google_drive_appdata',
+                status: 'synced',
+                driveFileId: uploaded.fileId,
+                lastSyncedAt: uploaded.modifiedTime,
+                lastError: undefined,
+              },
+            }));
+          }
+        } else {
+          // First time using Google Drive AppData — create initial vault file
+          const uploaded = await uploadDriveVault(
+            accessToken,
+            extractCloudSnapshot(workingState)
+          );
+          fileId = uploaded.fileId;
+          setState((prev) => ({
+            ...prev,
+            cloudSync: {
+              ...prev.cloudSync,
+              provider: 'google_drive_appdata',
+              status: 'synced',
+              driveFileId: uploaded.fileId,
+              lastSyncedAt: uploaded.modifiedTime,
+              lastError: undefined,
+            },
+            auditLogs: appendAudit(
+              prev,
+              'DRIVE_VAULT_CREATED',
+              'cloud_sync',
+              'Initialized private money-tracker-vault.json in Google Drive AppData.'
+            ),
+          }));
+          restoredSummaryMsg = isVi
+            ? 'Đã kết nối Google Drive AppData — dữ liệu của bạn sẽ tự động sao lưu.'
+            : 'Connected to Google Drive AppData — your data will now back up automatically.';
+        }
+
+        if (restoredSummaryMsg) {
+          setCloudBanner(restoredSummaryMsg);
+        }
+        return {
+          ok: true,
+          message: restoredSummaryMsg || (isVi ? 'Đã đồng bộ Google Drive.' : 'Synced with Google Drive.'),
+        };
+      } catch (err) {
+        const isAuth = err instanceof DriveSyncError && err.isAuthExpired;
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (isAuth) {
+          driveTokenRef.current = null;
+          writeSessionDriveToken(null);
+        }
+        setState((prev) => ({
+          ...prev,
+          cloudSync: {
+            ...prev.cloudSync,
+            provider: 'google_drive_appdata',
+            status: isAuth ? 'auth_required' : 'error',
+            lastError: errMsg,
+          },
+        }));
+        return { ok: false, message: errMsg };
+      }
+    },
+    []
+  );
+
+  const completeSignInWithGoogle = useCallback(
+    (user: AuthUserProfile, driveAccessToken?: string, driveAuthError?: string) => {
+      if (driveAccessToken) {
+        driveTokenRef.current = driveAccessToken;
+        writeSessionDriveToken(driveAccessToken);
+      }
+
+      setState((prev) => ({
+        ...prev,
+        user,
+        hasCompletedOnboarding: true,
+        cloudSync: {
+          ...prev.cloudSync,
+          provider: 'google_drive_appdata',
+          status: driveAccessToken ? 'restoring' : 'auth_required',
+          lastError: driveAccessToken ? undefined : driveAuthError,
+        },
+        auditLogs: appendAudit(
+          prev,
+          'GOOGLE_SIGNED_IN',
+          'auth',
+          `Linked Google account (${user.email}).`,
+          user.id
+        ),
+      }));
+
+      if (driveAccessToken) {
+        setTimeout(() => {
+          void runDriveTwoWaySync(driveAccessToken);
+        }, 50);
+      }
+    },
+    [runDriveTwoWaySync]
+  );
+
+  const syncDriveNow = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    const cur = stateRef.current;
+    if (!cur.user || cur.user.provider !== 'google') {
+      return {
+        ok: false,
+        message:
+          cur.language === 'vi'
+            ? 'Hãy đăng nhập tài khoản Google trước khi đồng bộ Google Drive.'
+            : 'Sign in with Google before syncing to Google Drive.',
+      };
+    }
+
+    let token = driveTokenRef.current;
+    if (!token) {
+      const auth = await authorizeGoogleDriveAccess(cur.googleWebClientId, cur.user.email);
+      if (!auth.ok || !auth.accessToken) {
+        const errMsg = auth.error || 'Google Drive permission required.';
+        setState((prev) => ({
+          ...prev,
+          cloudSync: {
+            ...prev.cloudSync,
+            provider: 'google_drive_appdata',
+            status: 'auth_required',
+            lastError: errMsg,
+          },
+        }));
+        return { ok: false, message: errMsg };
+      }
+      token = auth.accessToken;
+      driveTokenRef.current = token;
+      writeSessionDriveToken(token);
+    }
+
+    return runDriveTwoWaySync(token);
+  }, [runDriveTwoWaySync]);
+
+  const toggleAutoCloudSync = useCallback(() => {
     setState((prev) => ({
       ...prev,
-      user,
-      hasCompletedOnboarding: true,
-      auditLogs: appendAudit(
-        prev,
-        'GOOGLE_SIGNED_IN',
-        'auth',
-        `Linked Google account (${user.email}).`,
-        user.id
-      ),
+      cloudSync: {
+        ...prev.cloudSync,
+        autoSyncEnabled: !prev.cloudSync.autoSyncEnabled,
+      },
     }));
   }, []);
+
+  const restoreFromEncryptedBackup = useCallback(
+    async (rawJson: string, passphrase: string): Promise<{ ok: boolean; message: string }> => {
+      const isVi = stateRef.current.language === 'vi';
+      try {
+        const payload = JSON.parse(rawJson) as EncryptedVaultPayload;
+        const plain = await decryptVaultJson(payload, passphrase);
+        const parsed = JSON.parse(plain) as MoneyTrackerState;
+        const snap = isValidCloudSnapshot(parsed) ? parsed : extractCloudSnapshot(parsed);
+        const { mergedState, summary } = mergeCloudAndLocalState(stateRef.current, snap);
+
+        setState((prev) => ({
+          ...mergedState,
+          user: prev.user,
+          googleWebClientId: prev.googleWebClientId,
+          hasCompletedOnboarding: true,
+          cloudSync: prev.cloudSync,
+          auditLogs: appendAudit(
+            prev,
+            'ENCRYPTED_BACKUP_RESTORED',
+            'security',
+            `Restored ${summary.totalAccounts} accounts and ${summary.totalTransactions} transactions from AES-256 backup.`
+          ),
+        }));
+
+        return {
+          ok: true,
+          message: isVi
+            ? `Đã khôi phục ${summary.totalAccounts} ví và ${summary.totalTransactions} giao dịch từ file sao lưu.`
+            : `Restored ${summary.totalAccounts} account(s) and ${summary.totalTransactions} transaction(s) from backup.`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message: isVi
+            ? 'Không thể giải mã bản sao lưu (sai mật khẩu hoặc file không hợp lệ).'
+            : err instanceof Error
+              ? err.message
+              : 'Failed to decrypt backup (wrong passphrase or invalid file).',
+        };
+      }
+    },
+    []
+  );
+
+  // Automatic debounced cloud backup to Google Drive AppData whenever financial data changes
+  const syncableRevision = useMemo(
+    () =>
+      JSON.stringify({
+        a: state.accounts,
+        t: state.transactions,
+        b: state.budgets,
+        r: state.rules,
+        c: state.categories,
+        an: state.anomalyConfig,
+        d: state.dismissedAnomalyIds,
+        n: state.notificationSettings,
+      }),
+    [
+      state.accounts,
+      state.transactions,
+      state.budgets,
+      state.rules,
+      state.categories,
+      state.anomalyConfig,
+      state.dismissedAnomalyIds,
+      state.notificationSettings,
+    ]
+  );
+
+  useEffect(() => {
+    if (!state.user || state.user.provider !== 'google') return;
+    if (!state.cloudSync.autoSyncEnabled) return;
+    if (suppressAutoUploadRef.current) {
+      suppressAutoUploadRef.current = false;
+      lastUploadedRevRef.current = syncableRevision;
+      return;
+    }
+    if (syncableRevision === lastUploadedRevRef.current) return;
+    const token = driveTokenRef.current;
+    if (!token) return;
+
+    const timer = window.setTimeout(async () => {
+      const latest = stateRef.current;
+      if (!latest.user || !driveTokenRef.current) return;
+      setState((prev) => ({
+        ...prev,
+        cloudSync: { ...prev.cloudSync, status: 'syncing', lastError: undefined },
+      }));
+      try {
+        const uploaded = await uploadDriveVault(
+          driveTokenRef.current,
+          extractCloudSnapshot(latest),
+          latest.cloudSync.driveFileId
+        );
+        lastUploadedRevRef.current = syncableRevision;
+        setState((prev) => ({
+          ...prev,
+          cloudSync: {
+            ...prev.cloudSync,
+            provider: 'google_drive_appdata',
+            status: 'synced',
+            driveFileId: uploaded.fileId,
+            lastSyncedAt: uploaded.modifiedTime,
+            lastError: undefined,
+          },
+        }));
+      } catch (err) {
+        const isAuth = err instanceof DriveSyncError && err.isAuthExpired;
+        if (isAuth) {
+          driveTokenRef.current = null;
+          writeSessionDriveToken(null);
+        }
+        setState((prev) => ({
+          ...prev,
+          cloudSync: {
+            ...prev.cloudSync,
+            status: isAuth ? 'auth_required' : 'error',
+            lastError: err instanceof Error ? err.message : String(err),
+          },
+        }));
+      }
+    }, 2200);
+
+    return () => window.clearTimeout(timer);
+  }, [syncableRevision, state.user, state.cloudSync.autoSyncEnabled]);
 
   const continueAsLocalGuest = useCallback(() => {
     setState((prev) => ({
@@ -353,11 +747,18 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, []);
 
   const signOut = useCallback(async () => {
+    driveTokenRef.current = null;
+    writeSessionDriveToken(null);
     await performGoogleSignOut();
     setState((prev) => ({
       ...prev,
       user: null,
       hasCompletedOnboarding: false,
+      cloudSync: {
+        provider: 'none',
+        status: 'offline_local_only',
+        autoSyncEnabled: prev.cloudSync.autoSyncEnabled,
+      },
       auditLogs: appendAudit(prev, 'SIGNED_OUT', 'auth', 'Signed out of Google account.'),
     }));
   }, []);
@@ -1399,6 +1800,11 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     continueAsLocalGuest,
     signOut,
     openAuthScreen,
+    syncDriveNow,
+    toggleAutoCloudSync,
+    cloudBanner,
+    dismissCloudBanner,
+    restoreFromEncryptedBackup,
     addManualTransaction,
     addInternalTransfer,
     confirmTransactionCategory,

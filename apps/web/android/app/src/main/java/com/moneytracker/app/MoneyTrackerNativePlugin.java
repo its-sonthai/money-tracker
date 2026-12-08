@@ -1,8 +1,10 @@
 package com.moneytracker.app;
 
 import android.Manifest;
+import android.accounts.Account;
 import android.accounts.AccountManager;
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -13,6 +15,9 @@ import android.os.Build;
 import android.provider.Settings;
 import android.view.View;
 import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
@@ -36,8 +41,14 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.Scope;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -54,10 +65,21 @@ import org.json.JSONException;
 )
 public class MoneyTrackerNativePlugin extends Plugin {
 
+    private static final String DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+
+    private ActivityResultLauncher<IntentSenderRequest> driveAuthLauncher;
+    private PluginCall pendingDriveAuthCall;
+
     @Override
     public void load() {
         super.load();
         MoneyTrackerNotificationListener.ensureChannel(getContext());
+
+        driveAuthLauncher = getBridge().registerForActivityResult(
+                new ActivityResultContracts.StartIntentSenderForResult(),
+                result -> handleDriveAuthActivityResult(result)
+        );
+
         MoneyTrackerEventBus.setListener(new MoneyTrackerEventBus.Listener() {
             @Override
             public void onDraft(JSObject draft) {
@@ -74,6 +96,7 @@ public class MoneyTrackerNativePlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         MoneyTrackerEventBus.setListener(null);
+        pendingDriveAuthCall = null;
         super.handleOnDestroy();
     }
 
@@ -208,11 +231,8 @@ public class MoneyTrackerNativePlugin extends Plugin {
 
     /**
      * Native Android Google Sign-In:
-     * 1. When a Web Client ID (or google-services.json) is configured -> uses Jetpack Credential Manager
-     *    (GetSignInWithGoogleOption) for full OAuth 2.0 ID token + Display Name + Google Avatar.
-     * 2. When no Web Client ID is configured yet -> opens Android's permissionless system Google
-     *    Account Picker (AccountManager.newChooseAccountIntent for "com.google") so users can link
-     *    their real on-device Google account immediately without needing GET_ACCOUNTS or Firebase setup.
+     * 1. With Web Client ID / google-services.json -> Jetpack Credential Manager (OAuth 2.0 ID token + avatar).
+     * 2. Without Client ID -> Permissionless Android system Google Account Picker (`AccountManager`).
      */
     @PluginMethod
     public void signInWithGoogle(PluginCall call) {
@@ -287,6 +307,105 @@ public class MoneyTrackerNativePlugin extends Plugin {
                     }
                 }
         );
+    }
+
+    /**
+     * Authorizes the `https://www.googleapis.com/auth/drive.appdata` scope using Play Services
+     * Identity.getAuthorizationClient so the app can sync `money-tracker-vault.json` directly
+     * to the user's hidden Google Drive AppData folder without a backend server.
+     */
+    @PluginMethod
+    public void authorizeGoogleDrive(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            resolveDriveAuthFailure(call, "Activity unavailable");
+            return;
+        }
+
+        String accountEmail = call.getString("accountEmail", "");
+        AuthorizationRequest.Builder reqBuilder = AuthorizationRequest.builder()
+                .setRequestedScopes(Collections.singletonList(new Scope(DRIVE_APPDATA_SCOPE)));
+
+        if (accountEmail != null && !accountEmail.trim().isEmpty()) {
+            reqBuilder.setAccount(new Account(accountEmail.trim(), "com.google"));
+        }
+
+        Identity.getAuthorizationClient(activity)
+                .authorize(reqBuilder.build())
+                .addOnSuccessListener(authResult -> {
+                    if (authResult.hasResolution()) {
+                        PendingIntent pendingIntent = authResult.getPendingIntent();
+                        if (pendingIntent != null && driveAuthLauncher != null) {
+                            pendingDriveAuthCall = call;
+                            try {
+                                IntentSenderRequest senderReq = new IntentSenderRequest.Builder(
+                                        pendingIntent.getIntentSender()
+                                ).build();
+                                driveAuthLauncher.launch(senderReq);
+                            } catch (Exception e) {
+                                pendingDriveAuthCall = null;
+                                resolveDriveAuthFailure(
+                                        call,
+                                        "Could not launch Google Drive consent dialog: " + e.getMessage()
+                                );
+                            }
+                        } else {
+                            resolveDriveAuthFailure(call, "Google Drive consent intent unavailable.");
+                        }
+                    } else {
+                        String token = authResult.getAccessToken();
+                        if (token != null && !token.isEmpty()) {
+                            JSObject ret = new JSObject();
+                            ret.put("granted", true);
+                            ret.put("accessToken", token);
+                            call.resolve(ret);
+                        } else {
+                            resolveDriveAuthFailure(call, "Google Drive did not return an access token.");
+                        }
+                    }
+                })
+                .addOnFailureListener(e -> resolveDriveAuthFailure(
+                        call,
+                        e.getMessage() != null ? e.getMessage() : "Google Drive authorization failed."
+                ));
+    }
+
+    private void handleDriveAuthActivityResult(ActivityResult result) {
+        PluginCall call = pendingDriveAuthCall;
+        pendingDriveAuthCall = null;
+        if (call == null) return;
+
+        Activity activity = getActivity();
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || activity == null) {
+            resolveDriveAuthFailure(call, "Google Drive authorization was cancelled.");
+            return;
+        }
+
+        try {
+            AuthorizationResult authResult = Identity.getAuthorizationClient(activity)
+                    .getAuthorizationResultFromIntent(result.getData());
+            String token = authResult.getAccessToken();
+            if (token != null && !token.isEmpty()) {
+                JSObject ret = new JSObject();
+                ret.put("granted", true);
+                ret.put("accessToken", token);
+                call.resolve(ret);
+            } else {
+                resolveDriveAuthFailure(call, "No Google Drive access token received.");
+            }
+        } catch (ApiException e) {
+            resolveDriveAuthFailure(
+                    call,
+                    "Google Drive OAuth error (" + e.getStatusCode() + "): " + e.getMessage()
+            );
+        }
+    }
+
+    private void resolveDriveAuthFailure(PluginCall call, String errorMsg) {
+        JSObject ret = new JSObject();
+        ret.put("granted", false);
+        ret.put("error", errorMsg);
+        call.resolve(ret);
     }
 
     private void launchSystemGoogleAccountPicker(PluginCall call) {

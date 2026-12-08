@@ -106,9 +106,25 @@ export const TRANSLATIONS = {
     googleNotConfiguredTitle: 'Chưa cấu hình Google OAuth Client ID',
     googleNotConfiguredDesc:
       'Để đăng nhập Google thật trên Web/Android, hãy dán Web Client ID từ Google Cloud Console hoặc Firebase (xem hướng dẫn trong Cài đặt hoặc docs/GOOGLE_SIGNIN_SETUP.md).',
-    googleFeature1: 'Liên kết tên, email và ảnh đại diện Google',
-    googleFeature2: 'Dữ liệu tài chính khởi đầu sạch (0 đ), không dữ liệu mẫu',
+    googleFeature1: 'Tự động sao lưu & khôi phục dữ liệu qua Google Drive riêng (AppData)',
+    googleFeature2: 'Đổi máy hay xóa dữ liệu chỉ cần đăng nhập lại Google là còn nguyên dữ liệu',
     googleFeature3: 'Chặn tuyệt đối OTP, không lưu mật khẩu ngân hàng',
+
+    // Cloud Sync (Google Drive AppData)
+    cloudSyncTitle: 'Đồng bộ đám mây (Google Drive AppData)',
+    cloudSyncSub: 'Dữ liệu lưu ẩn riêng trong Google Drive của bạn — tự khôi phục khi đổi máy',
+    cloudStatusSynced: 'Đã đồng bộ Google Drive',
+    cloudStatusSyncing: 'Đang đồng bộ lên Google Drive...',
+    cloudStatusRestoring: 'Đang kiểm tra & khôi phục từ Google Drive...',
+    cloudStatusAuthRequired: 'Cần cấp quyền Google Drive',
+    cloudStatusLocalOnly: 'Chỉ lưu trên máy',
+    cloudStatusError: 'Lỗi đồng bộ',
+    cloudSyncNow: 'Đồng bộ ngay',
+    cloudConnectDrive: 'Kết nối Google Drive',
+    cloudAutoSync: 'Tự động đồng bộ khi có thay đổi',
+    cloudLastSynced: 'Đồng bộ lần cuối',
+    cloudNeverSynced: 'Chưa đồng bộ lần nào',
+    restoreEncryptedBackup: 'Khôi phục sao lưu (AES-256)',
 
     // Home Dashboard
     overviewLabel: 'Tổng quan',
@@ -430,9 +446,25 @@ export const TRANSLATIONS = {
     googleNotConfiguredTitle: 'Google OAuth Client ID Not Configured Yet',
     googleNotConfiguredDesc:
       'To use live Google Sign-In on Web/Android, paste your Web Client ID from Google Cloud Console or Firebase (see Settings or docs/GOOGLE_SIGNIN_SETUP.md).',
-    googleFeature1: 'Link your Google name, email, and profile avatar',
-    googleFeature2: 'Starts completely clean at 0 VND — zero fake demo data',
+    googleFeature1: 'Auto backup & restore via your private Google Drive AppData folder',
+    googleFeature2: 'Switch devices or reset your phone — sign in with Google to restore everything',
     googleFeature3: 'Blocks OTPs locally and never stores banking passwords',
+
+    // Cloud Sync (Google Drive AppData)
+    cloudSyncTitle: 'Cloud Sync (Google Drive AppData)',
+    cloudSyncSub: 'Stored privately in your hidden Google Drive app folder — auto-restores on new devices',
+    cloudStatusSynced: 'Synced with Google Drive',
+    cloudStatusSyncing: 'Syncing to Google Drive...',
+    cloudStatusRestoring: 'Checking & restoring from Google Drive...',
+    cloudStatusAuthRequired: 'Google Drive Permission Needed',
+    cloudStatusLocalOnly: 'Local Device Only',
+    cloudStatusError: 'Sync Error',
+    cloudSyncNow: 'Sync Now',
+    cloudConnectDrive: 'Connect Google Drive',
+    cloudAutoSync: 'Auto-sync changes to Drive',
+    cloudLastSynced: 'Last synced',
+    cloudNeverSynced: 'Not synced yet',
+    restoreEncryptedBackup: 'Restore Backup (AES-256)',
 
     // Home Dashboard
     overviewLabel: 'Overview',

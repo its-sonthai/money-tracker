@@ -30,6 +30,12 @@ export interface NativeGoogleSignInResponse {
   authMode?: 'oauth_credential_manager' | 'android_account_picker';
 }
 
+export interface NativeGoogleDriveAuthResponse {
+  granted: boolean;
+  accessToken?: string;
+  error?: string;
+}
+
 interface MoneyTrackerNativePlugin {
   setSystemBarTheme(options: { theme: 'light' | 'dark' }): Promise<void>;
   getPermissionStatus(): Promise<{
@@ -51,6 +57,7 @@ interface MoneyTrackerNativePlugin {
     actions: NativeQuickCategorizeEvent[];
   }>;
   signInWithGoogle(options: { webClientId?: string }): Promise<NativeGoogleSignInResponse>;
+  authorizeGoogleDrive(options: { accountEmail?: string }): Promise<NativeGoogleDriveAuthResponse>;
   signOutGoogle(): Promise<void>;
   addListener(
     eventName: 'bankNotificationDraft',
@@ -145,6 +152,12 @@ export async function nativeGoogleSignIn(
   webClientId?: string
 ): Promise<NativeGoogleSignInResponse> {
   return MoneyTrackerNative.signInWithGoogle({ webClientId });
+}
+
+export async function nativeAuthorizeGoogleDrive(
+  accountEmail?: string
+): Promise<NativeGoogleDriveAuthResponse> {
+  return MoneyTrackerNative.authorizeGoogleDrive({ accountEmail });
 }
 
 export async function nativeGoogleSignOut(): Promise<void> {

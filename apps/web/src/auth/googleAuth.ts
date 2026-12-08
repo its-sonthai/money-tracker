@@ -1,9 +1,13 @@
 import type { AuthUserProfile } from '@money-tracker/core';
 import {
   isNativeAndroidApp,
+  nativeAuthorizeGoogleDrive,
   nativeGoogleSignIn,
   nativeGoogleSignOut,
 } from '../native/androidBridge.ts';
+
+export const GOOGLE_DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+const WEB_OAUTH_SCOPES = `openid email profile ${GOOGLE_DRIVE_APPDATA_SCOPE}`;
 
 declare global {
   interface Window {
@@ -17,7 +21,11 @@ declare global {
             client_id: string;
             scope: string;
             prompt?: string;
-            callback: (response: { access_token?: string; error?: string; error_description?: string }) => void;
+            callback: (response: {
+              access_token?: string;
+              error?: string;
+              error_description?: string;
+            }) => void;
             error_callback?: (err: { type?: string; message?: string }) => void;
           }) => { requestAccessToken: (overrideConfig?: { prompt?: string }) => void };
         };
@@ -53,9 +61,11 @@ function loadGoogleIdentityScript(): Promise<void> {
     );
     if (existing) {
       existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Failed to load Google Identity Services')), {
-        once: true,
-      });
+      existing.addEventListener(
+        'error',
+        () => reject(new Error('Failed to load Google Identity Services')),
+        { once: true }
+      );
       return;
     }
     const script = document.createElement('script');
@@ -73,62 +83,120 @@ function loadGoogleIdentityScript(): Promise<void> {
   return gisScriptPromise;
 }
 
+async function requestWebAccessToken(clientId: string, prompt: string): Promise<string> {
+  await loadGoogleIdentityScript();
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error('Google Identity Services SDK did not initialize.');
+  }
+
+  return new Promise<string>((resolve, reject) => {
+    const client = oauth2.initTokenClient({
+      client_id: clientId,
+      scope: WEB_OAUTH_SCOPES,
+      prompt,
+      callback: (resp) => {
+        if (resp.error || !resp.access_token) {
+          reject(new Error(resp.error_description || resp.error || 'Google sign-in cancelled'));
+        } else {
+          resolve(resp.access_token);
+        }
+      },
+      error_callback: (err) => {
+        reject(new Error(err.message || err.type || 'Google sign-in popup closed'));
+      },
+    });
+    client.requestAccessToken({ prompt });
+  });
+}
+
 export interface GoogleSignInResult {
   ok: boolean;
   user?: AuthUserProfile;
+  driveAccessToken?: string;
+  driveAuthError?: string;
   errorCode?: 'MISSING_CLIENT_ID' | 'CANCELLED' | 'NATIVE_ERROR' | 'WEB_ERROR';
   errorMessage?: string;
 }
 
 /**
- * Executes real Google Sign-In on both Android (Jetpack Credential Manager) and Web (Google Identity Services).
- * Never fabricates a Google session when OAuth Client ID is missing.
+ * Requests a fresh Google Drive `appDataFolder` OAuth access token on Android or Web.
+ * - On Android: uses Play Services `Identity.getAuthorizationClient` (official companion to Credential Manager).
+ * - On Web: uses Google Identity Services OAuth2 token client.
+ */
+export async function authorizeGoogleDriveAccess(
+  savedClientId?: string,
+  accountEmail?: string
+): Promise<{ ok: boolean; accessToken?: string; error?: string }> {
+  if (isNativeAndroidApp()) {
+    try {
+      const res = await nativeAuthorizeGoogleDrive(accountEmail);
+      if (res.granted && res.accessToken) {
+        return { ok: true, accessToken: res.accessToken };
+      }
+      return { ok: false, error: res.error || 'Google Drive permission was not granted.' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  const clientId = resolveGoogleWebClientId(savedClientId);
+  if (!clientId) {
+    return { ok: false, error: 'MISSING_CLIENT_ID' };
+  }
+
+  try {
+    const token = await requestWebAccessToken(clientId, '');
+    return { ok: true, accessToken: token };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Executes real Google Sign-In + requests Google Drive `appDataFolder` scope for automatic cloud backup & restore.
  */
 export async function performGoogleSignIn(savedClientId?: string): Promise<GoogleSignInResult> {
   const clientId = resolveGoogleWebClientId(savedClientId);
 
-  // Native Android path (Credential Manager can also fall back to strings.xml / google-services.json)
+  // Native Android path
   if (isNativeAndroidApp()) {
     try {
       const res = await nativeGoogleSignIn(clientId || undefined);
+      const user: AuthUserProfile = {
+        id: res.id || res.email,
+        name: res.name || res.email.split('@')[0] || 'Google User',
+        email: res.email,
+        avatarUrl: res.avatarUrl || undefined,
+        idToken: res.idToken || undefined,
+        provider: 'google',
+        signedInAt: new Date().toISOString(),
+      };
+
+      // Immediately request Google Drive AppData scope via Play Services AuthorizationClient
+      // (non-fatal if OAuth Android Client ID isn't registered yet — user still signs in cleanly!)
+      const driveAuth = await authorizeGoogleDriveAccess(clientId, user.email);
+
       return {
         ok: true,
-        user: {
-          id: res.id || res.email,
-          name: res.name || res.email.split('@')[0] || 'Google User',
-          email: res.email,
-          avatarUrl: res.avatarUrl || undefined,
-          idToken: res.idToken || undefined,
-          provider: 'google',
-          signedInAt: new Date().toISOString(),
-        },
+        user,
+        driveAccessToken: driveAuth.ok ? driveAuth.accessToken : undefined,
+        driveAuthError: driveAuth.ok ? undefined : driveAuth.error,
       };
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
       const msg = err instanceof Error ? err.message : String(err);
       if (code === 'MISSING_CLIENT_ID' || msg.includes('MISSING_CLIENT_ID') || msg.includes('not configured')) {
-        return {
-          ok: false,
-          errorCode: 'MISSING_CLIENT_ID',
-          errorMessage: msg,
-        };
+        return { ok: false, errorCode: 'MISSING_CLIENT_ID', errorMessage: msg };
       }
       if (code === 'CANCELLED' || /cancel/i.test(msg)) {
-        return {
-          ok: false,
-          errorCode: 'CANCELLED',
-          errorMessage: msg,
-        };
+        return { ok: false, errorCode: 'CANCELLED', errorMessage: msg };
       }
-      return {
-        ok: false,
-        errorCode: 'NATIVE_ERROR',
-        errorMessage: msg,
-      };
+      return { ok: false, errorCode: 'NATIVE_ERROR', errorMessage: msg };
     }
   }
 
-  // Web path (Google Identity Services OAuth2)
+  // Web path (Google Identity Services OAuth2 — grants profile + drive.appdata in a single popup!)
   if (!clientId) {
     return {
       ok: false,
@@ -138,34 +206,7 @@ export async function performGoogleSignIn(savedClientId?: string): Promise<Googl
   }
 
   try {
-    await loadGoogleIdentityScript();
-    const oauth2 = window.google?.accounts?.oauth2;
-    if (!oauth2) {
-      return {
-        ok: false,
-        errorCode: 'WEB_ERROR',
-        errorMessage: 'Google Identity Services SDK did not initialize.',
-      };
-    }
-
-    const token = await new Promise<string>((resolve, reject) => {
-      const client = oauth2.initTokenClient({
-        client_id: clientId,
-        scope: 'openid email profile',
-        prompt: 'select_account',
-        callback: (resp) => {
-          if (resp.error || !resp.access_token) {
-            reject(new Error(resp.error_description || resp.error || 'Google sign-in cancelled'));
-          } else {
-            resolve(resp.access_token);
-          }
-        },
-        error_callback: (err) => {
-          reject(new Error(err.message || err.type || 'Google sign-in popup closed'));
-        },
-      });
-      client.requestAccessToken({ prompt: 'select_account' });
-    });
+    const token = await requestWebAccessToken(clientId, 'select_account');
 
     const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: `Bearer ${token}` },
@@ -186,6 +227,7 @@ export async function performGoogleSignIn(savedClientId?: string): Promise<Googl
 
     return {
       ok: true,
+      driveAccessToken: token,
       user: {
         id: profile.sub || profile.email,
         name: profile.name || profile.email.split('@')[0],

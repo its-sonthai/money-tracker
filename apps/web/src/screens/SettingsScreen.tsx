@@ -3,6 +3,8 @@ import {
   AlertCircle,
   BellRing,
   Check,
+  Cloud,
+  CloudOff,
   Crown,
   Download,
   Globe,
@@ -11,10 +13,12 @@ import {
   Lock,
   LogOut,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Trash2,
+  Upload,
   UserCircle2,
 } from 'lucide-react';
 import {
@@ -52,6 +56,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     completeSignInWithGoogle,
     signOut,
     openAuthScreen,
+    syncDriveNow,
+    toggleAutoCloudSync,
+    restoreFromEncryptedBackup,
     addAccount,
     addCustomCategory,
     toggleRule,
@@ -67,9 +74,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     clearAllData,
   } = useMoneyTracker();
 
-  // Google Auth UI state
+  // Google Auth & Cloud Sync UI state
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncingManual, setSyncingManual] = useState(false);
   const [clientIdInput, setClientIdInput] = useState(() =>
     resolveGoogleWebClientId(state.googleWebClientId)
   );
@@ -116,7 +125,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     const res = await performGoogleSignIn(clientIdInput || state.googleWebClientId);
     setGoogleLoading(false);
     if (res.ok && res.user) {
-      completeSignInWithGoogle(res.user);
+      completeSignInWithGoogle(res.user, res.driveAccessToken, res.driveAuthError);
       return;
     }
     if (res.errorCode === 'MISSING_CLIENT_ID') {
@@ -124,6 +133,33 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     } else if (res.errorCode !== 'CANCELLED') {
       setGoogleError(res.errorMessage || 'Google Sign-In failed.');
     }
+  };
+
+  const handleSyncDriveNow = async () => {
+    setSyncingManual(true);
+    setSyncMessage(null);
+    const res = await syncDriveNow();
+    setSyncingManual(false);
+    setSyncMessage(res.message);
+  };
+
+  const handleRestoreEncryptedFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result !== 'string') return;
+      const passphrase = window.prompt(
+        lang === 'vi'
+          ? 'Nhập mật khẩu giải mã file sao lưu AES-256:'
+          : 'Enter passphrase to decrypt your AES-256 backup:'
+      );
+      if (!passphrase) return;
+      const res = await restoreFromEncryptedBackup(reader.result, passphrase);
+      setVaultStatus(res.message);
+    };
+    reader.readAsText(file);
   };
 
   const handleSaveClientId = () => {
@@ -295,6 +331,89 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
               </div>
             </div>
           )}
+
+          {/* Google Drive AppData Cloud Sync Status */}
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5 min-w-0">
+                {state.cloudSync.status === 'synced' ? (
+                  <Cloud className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                ) : (
+                  <CloudOff className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold">{t.cloudSyncTitle}</div>
+                  <p className="text-[11px] text-[var(--text-tertiary)] mt-0.5 leading-relaxed">
+                    {t.cloudSyncSub}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 ${
+                  state.cloudSync.status === 'synced'
+                    ? 'bg-emerald-500/15 text-emerald-500'
+                    : state.cloudSync.status === 'syncing' || state.cloudSync.status === 'restoring'
+                      ? 'bg-blue-500/15 text-blue-400'
+                      : state.cloudSync.status === 'error'
+                        ? 'bg-rose-500/15 text-rose-500'
+                        : 'bg-amber-500/15 text-amber-500'
+                }`}
+              >
+                {state.cloudSync.status === 'synced'
+                  ? t.cloudStatusSynced
+                  : state.cloudSync.status === 'syncing'
+                    ? t.cloudStatusSyncing
+                    : state.cloudSync.status === 'restoring'
+                      ? t.cloudStatusRestoring
+                      : state.cloudSync.status === 'auth_required'
+                        ? t.cloudStatusAuthRequired
+                        : state.cloudSync.status === 'error'
+                          ? t.cloudStatusError
+                          : t.cloudStatusLocalOnly}
+              </span>
+            </div>
+
+            {state.user && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border-hairline)]">
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  {t.cloudLastSynced}:{' '}
+                  <strong className="tabular-nums">
+                    {state.cloudSync.lastSyncedAt
+                      ? new Date(state.cloudSync.lastSyncedAt).toLocaleString()
+                      : t.cloudNeverSynced}
+                  </strong>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={state.cloudSync.autoSyncEnabled}
+                      onChange={toggleAutoCloudSync}
+                      className="accent-emerald-500"
+                    />
+                    <span>{t.cloudAutoSync}</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={syncingManual}
+                    onClick={() => void handleSyncDriveNow()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 text-white text-xs font-semibold hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingManual ? 'animate-spin' : ''}`} />
+                    {state.cloudSync.status === 'auth_required'
+                      ? t.cloudConnectDrive
+                      : t.cloudSyncNow}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(syncMessage || state.cloudSync.lastError) && (
+              <p className="text-[11px] text-amber-500 leading-relaxed">
+                {syncMessage || state.cloudSync.lastError}
+              </p>
+            )}
+          </div>
 
           {/* Inline Google OAuth Web Client ID config */}
           <div className="space-y-2 pt-1">
@@ -790,6 +909,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
               >
                 <KeyRound className="w-3.5 h-3.5" /> {t.encryptedBackup}
               </button>
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-emerald-500/40 cursor-pointer">
+                <Upload className="w-3.5 h-3.5 text-emerald-500" /> {t.restoreEncryptedBackup}
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleRestoreEncryptedFile}
+                  className="hidden"
+                />
+              </label>
               <button
                 type="button"
                 onClick={handleExportAllCsv}

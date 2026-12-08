@@ -62,7 +62,7 @@ export const AuthWelcomeScreen: React.FC = () => {
     setLoading(false);
 
     if (res.ok && res.user) {
-      completeSignInWithGoogle(res.user);
+      completeSignInWithGoogle(res.user, res.driveAccessToken, res.driveAuthError);
       return;
     }
 

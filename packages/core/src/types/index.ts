@@ -249,6 +249,24 @@ export interface AuthUserProfile {
   signedInAt: string;
 }
 
+export type CloudSyncState =
+  | 'idle'
+  | 'syncing'
+  | 'restoring'
+  | 'synced'
+  | 'offline_local_only'
+  | 'auth_required'
+  | 'error';
+
+export interface CloudSyncMeta {
+  provider: 'google_drive_appdata' | 'none';
+  status: CloudSyncState;
+  driveFileId?: string;
+  lastSyncedAt?: string;
+  lastError?: string;
+  autoSyncEnabled: boolean;
+}
+
 export interface SecuritySettings {
   passcodeEnabled: boolean;
   passcodeHash?: string;
@@ -264,6 +282,7 @@ export interface MoneyTrackerState {
   hasCompletedOnboarding: boolean;
   user: AuthUserProfile | null;
   googleWebClientId?: string;
+  cloudSync: CloudSyncMeta;
   accounts: Account[];
   categories: Category[];
   transactions: Transaction[];
