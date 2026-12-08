@@ -220,7 +220,18 @@ const MoneyTrackerShell: React.FC = () => {
                 </span>
               )}
               <div className="min-w-0">
-                <div className="text-xs font-semibold truncate">{state.user.name}</div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold truncate">{state.user.name}</span>
+                  <span
+                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+                      state.tier === 'premium'
+                        ? 'bg-amber-500/15 text-amber-500'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-tertiary)]'
+                    }`}
+                  >
+                    {state.tier === 'premium' ? 'PRO' : 'FREE'}
+                  </span>
+                </div>
                 <div className="text-[10px] text-[var(--text-tertiary)] truncate">
                   {state.user.email}
                 </div>

@@ -40,6 +40,7 @@ import {
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
 import { AppSelect } from '../components/AppSelect.tsx';
+import { PremiumPlanModal } from '../components/PremiumPlanModal.tsx';
 import {
   getAndroidAppSigningInfo,
   getAndroidNativeStatus,
@@ -95,6 +96,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
   const [clientIdSaved, setClientIdSaved] = useState(false);
   const [showDriveSetup, setShowDriveSetup] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   // New Account form
   const [showNewAcc, setShowNewAcc] = useState(false);
@@ -329,7 +331,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
                   </div>
                 )}
                 <div className="min-w-0">
-                  <div className="text-sm font-bold truncate">{state.user.name}</div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-bold truncate">{state.user.name}</span>
+                    {state.tier === 'premium' ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30 shrink-0">
+                        <Crown className="w-2.5 h-2.5" /> PREMIUM
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hairline)] shrink-0">
+                        FREE
+                      </span>
+                    )}
+                  </div>
                   <div className="text-xs text-[var(--text-secondary)] truncate">{state.user.email}</div>
                 </div>
               </div>
@@ -1006,136 +1019,144 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
         </div>
       </section>
 
-      {/* 5. FREE & PREMIUM MEMBERSHIP */}
-      <section className="surface-card rounded-3xl p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
-              <Crown className="w-4 h-4" />
-            </span>
-            <h2 className="text-sm font-semibold">{t.freemiumTitle}</h2>
-          </div>
-
-          <div className="inline-flex p-1 rounded-2xl surface-subtle text-xs gap-1">
-            <button
-              type="button"
-              onClick={() => setTier('free')}
-              className={`px-3.5 py-1.5 rounded-xl font-semibold transition-all cursor-pointer ${
-                state.tier === 'free'
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                  : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              Free
-            </button>
-            <button
-              type="button"
-              onClick={() => setTier('premium')}
-              className={`px-3.5 py-1.5 rounded-xl font-semibold transition-all cursor-pointer ${
-                state.tier === 'premium'
-                  ? 'bg-emerald-500 text-white shadow-xs'
-                  : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              Premium
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          {/* Free Tier Card */}
-          <div
-            onClick={() => setTier('free')}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') setTier('free');
-            }}
-            className={`rounded-2xl p-4 space-y-3 border transition-all cursor-pointer ${
-              state.tier === 'free'
-                ? 'border-emerald-500/50 bg-emerald-500/[0.04]'
-                : 'surface-subtle hover:border-emerald-500/30'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm">Free</span>
-                {state.tier === 'free' && (
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500">
-                    {lang === 'vi' ? 'Đang dùng' : 'Current'}
-                  </span>
-                )}
-              </div>
-              <span className="font-bold text-emerald-500 tabular-nums">0 ₫</span>
-            </div>
-            <ul className="space-y-1.5 text-[var(--text-secondary)]">
-              <li className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>
-                  {lang === 'vi'
-                    ? 'Ghi thu chi, ngân sách & báo cáo tháng'
-                    : 'Quick Add, budgets & monthly reports'}
+      {/* 5. MEMBERSHIP STATUS (Industry-Standard Free / Upgrade vs Active Premium) */}
+      <section className="surface-card rounded-3xl p-5">
+        {state.tier === 'premium' ? (
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                  <Crown className="w-5 h-5" />
                 </span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>
-                  {lang === 'vi'
-                    ? 'Khóa PIN, sao lưu AES-256 & xuất CSV miễn phí'
-                    : 'PIN lock, AES-256 backup & CSV export'}
-                </span>
-              </li>
-            </ul>
-          </div>
-
-          {/* Premium Tier Card */}
-          <div
-            onClick={() => setTier('premium')}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') setTier('premium');
-            }}
-            className={`rounded-2xl p-4 space-y-3 border transition-all cursor-pointer ${
-              state.tier === 'premium'
-                ? 'border-emerald-500 bg-gradient-to-br from-emerald-500/15 via-emerald-500/5 to-transparent'
-                : 'border-emerald-500/25 bg-emerald-500/[0.03] hover:border-emerald-500/45'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm">Premium</span>
-                {state.tier === 'premium' && (
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500 text-white">
-                    {lang === 'vi' ? 'Đang dùng' : 'Active'}
-                  </span>
-                )}
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-sm font-bold">Money Tracker Premium</h2>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500">
+                      {lang === 'vi' ? 'Đang hoạt động' : 'Active'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-tertiary)] mt-0.5">
+                    {lang === 'vi'
+                      ? 'Gói thử nghiệm nội bộ • Không trừ phí'
+                      : 'Local preview membership • No charge'}
+                  </p>
+                </div>
               </div>
-              <span className="font-bold tabular-nums">
-                69,000 ₫<span className="text-[10px] font-normal text-[var(--text-tertiary)]">/{lang === 'vi' ? 'tháng' : 'mo'}</span>
-              </span>
             </div>
-            <ul className="space-y-1.5 text-[var(--text-secondary)]">
-              <li className="flex items-center gap-2">
+
+            <div className="rounded-2xl surface-subtle p-3.5 space-y-2 text-xs text-[var(--text-secondary)]">
+              <div className="flex items-center gap-2">
                 <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                 <span>
                   {lang === 'vi'
                     ? 'Không giới hạn ví, quy tắc thông minh & cảnh báo bất thường'
                     : 'Unlimited wallets, smart rules & anomaly alerts'}
                 </span>
-              </li>
-              <li className="flex items-center gap-2">
+              </div>
+              <div className="flex items-center gap-2">
                 <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                 <span>
                   {lang === 'vi'
                     ? 'Xuất báo cáo PDF & đồng bộ đa thiết bị tự động'
                     : 'PDF reports & automatic cross-device sync'}
                 </span>
-              </li>
-            </ul>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowUpgradeModal(true)}
+                className="text-xs font-semibold text-emerald-500 hover:underline cursor-pointer"
+              >
+                {lang === 'vi' ? 'Xem quyền lợi gói' : 'View plan benefits'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ok = window.confirm(
+                    lang === 'vi'
+                      ? 'Chuyển tài khoản về gói Miễn phí (Free)? Dữ liệu của bạn vẫn được giữ nguyên.'
+                      : 'Switch back to the Free plan? All your data remains safe.'
+                  );
+                  if (ok) setTier('free');
+                }}
+                className="text-xs font-medium text-[var(--text-tertiary)] hover:text-rose-500 cursor-pointer"
+              >
+                {lang === 'vi' ? 'Quay về gói Free' : 'Switch to Free'}
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                  <Crown className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-semibold">
+                    {lang === 'vi' ? 'Gói dịch vụ' : 'Subscription Plan'}
+                  </h2>
+                  <p className="text-[11px] text-[var(--text-tertiary)]">
+                    {lang === 'vi' ? 'Gói hiện tại: ' : 'Current plan: '}
+                    <strong className="text-[var(--text-primary)]">Free (0 ₫)</strong>
+                  </p>
+                </div>
+              </div>
+              <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full surface-subtle text-[var(--text-secondary)]">
+                FREE
+              </span>
+            </div>
+
+            <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/12 via-emerald-500/[0.04] to-transparent p-4 space-y-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-sm font-bold text-[var(--text-primary)]">
+                  {lang === 'vi' ? 'Nâng cấp lên Premium' : 'Upgrade to Premium'}
+                </span>
+                <span className="text-xs font-bold text-emerald-500 tabular-nums shrink-0">
+                  {lang === 'vi' ? 'Từ 49,000 ₫/tháng' : 'From 49,000 ₫/mo'}
+                </span>
+              </div>
+
+              <ul className="space-y-1.5 text-xs text-[var(--text-secondary)]">
+                <li className="flex items-center gap-2">
+                  <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>
+                    {lang === 'vi'
+                      ? 'Không giới hạn ví, quy tắc tự phân loại & cảnh báo chi bất thường'
+                      : 'Unlimited wallets, smart auto-rules & anomaly alerts'}
+                  </span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>
+                    {lang === 'vi'
+                      ? 'Xuất báo cáo PDF chuyên nghiệp & đồng bộ đa thiết bị'
+                      : 'Printable PDF reports & cross-device sync'}
+                  </span>
+                </li>
+              </ul>
+
+              <button
+                type="button"
+                onClick={() => setShowUpgradeModal(true)}
+                className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Crown className="w-3.5 h-3.5" />
+                {lang === 'vi' ? 'Xem gói & Nâng cấp Premium' : 'Compare Plans & Upgrade'}
+              </button>
+            </div>
+          </div>
+        )}
       </section>
+
+      <PremiumPlanModal
+        open={showUpgradeModal}
+        isPremium={state.tier === 'premium'}
+        onClose={() => setShowUpgradeModal(false)}
+        onActivate={() => setTier('premium')}
+      />
 
       {/* 6. COLLAPSIBLE ADVANCED & DEVELOPER TOOLS */}
       <section className="surface-card rounded-3xl overflow-hidden">
