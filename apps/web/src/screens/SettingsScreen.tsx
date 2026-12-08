@@ -18,6 +18,7 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Pencil,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -27,6 +28,7 @@ import {
   Trash2,
   Upload,
   UserCircle2,
+  X,
 } from 'lucide-react';
 import {
   encryptVaultJson,
@@ -51,6 +53,7 @@ import {
   type NativePermissionStatus,
 } from '../native/androidBridge.ts';
 import { performGoogleSignIn, resolveGoogleWebClientId } from '../auth/googleAuth.ts';
+import { exportTextFile } from '../utils/fileExport.ts';
 
 interface SettingsScreenProps {
   onOpenSimulator: () => void;
@@ -72,7 +75,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     toggleAutoCloudSync,
     restoreFromEncryptedBackup,
     addAccount,
+    updateAccount,
+    archiveAccount,
     addCustomCategory,
+    updateCustomCategory,
+    deleteCustomCategory,
     toggleRule,
     deleteRule,
     toggleAllowedBankApp,
@@ -100,16 +107,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [activeDialog, setActiveDialog] = useState<AppDialogConfig | null>(null);
 
-  // New Account form
+  // New & Edit Account state
   const [showNewAcc, setShowNewAcc] = useState(false);
   const [accName, setAccName] = useState('');
   const [accType, setAccType] = useState<AccountType>('bank');
   const [accBank, setAccBank] = useState<VietnamBankCode | ''>('VCB');
   const [accOpening, setAccOpening] = useState('0');
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
+  const [editAccName, setEditAccName] = useState('');
+  const [editAccOpening, setEditAccOpening] = useState('0');
 
-  // New Category form
+  // New & Edit Category state
   const [catName, setCatName] = useState('');
   const [catScope, setCatScope] = useState<CategoryScope>('expense');
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
+  const [editCatName, setEditCatName] = useState('');
 
   // Vault PIN form
   const [pinInput, setPinInput] = useState('');
@@ -252,30 +264,29 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
       onConfirm: async (passphrase) => {
         if (!passphrase || passphrase.length < 4) return;
         const encrypted = await encryptVaultJson(JSON.stringify(state), passphrase);
-        const blob = new Blob([JSON.stringify(encrypted, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `money-tracker-vault-encrypted-${new Date().toISOString().slice(0, 10)}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
+        const dateStamp = new Date().toISOString().slice(0, 10);
+        await exportTextFile({
+          fileName: `money-tracker-vault-encrypted-${dateStamp}.json`,
+          mimeType: 'application/json',
+          content: JSON.stringify(encrypted, null, 2),
+          dialogTitle: t.encryptedBackup,
+        });
         recordAudit('ENCRYPTED_BACKUP_EXPORTED', 'security', 'Exported AES-256-GCM encrypted backup.');
         setVaultStatus(
-          lang === 'vi' ? 'Đã tải xuống bản sao lưu mã hóa AES-256.' : 'Encrypted AES-256 backup downloaded.'
+          lang === 'vi' ? 'Đã xuất bản sao lưu mã hóa AES-256.' : 'Encrypted AES-256 backup exported.'
         );
       },
     });
   };
 
-  const handleExportAllCsv = () => {
+  const handleExportAllCsv = async () => {
     const csv = exportTransactionsToCsv(state.transactions, state.accounts, state.categories);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'money-tracker-all-transactions.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    await exportTextFile({
+      fileName: 'money-tracker-all-transactions.csv',
+      mimeType: 'text/csv',
+      content: csv,
+      dialogTitle: t.exportAllCsv,
+    });
     recordAudit('FULL_CSV_EXPORTED', 'security', 'Exported full transaction history CSV.');
   };
 
@@ -291,7 +302,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     }
     await setPasscode(pinInput.trim());
     setPinInput('');
-    setVaultStatus(lang === 'vi' ? 'Đã bật khóa mã PIN SHA-256.' : 'SHA-256 local PIN lock enabled.');
+    setVaultStatus(
+      lang === 'vi' ? 'Đã bật khóa mã PIN PBKDF2-SHA256.' : 'PBKDF2-SHA256 local PIN lock enabled.'
+    );
   };
 
   const handleClearData = () => {
@@ -741,11 +754,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
                     className="max-w-[128px] !bg-[var(--bg-surface)]"
                     options={[
                       { value: '', label: t.autoAccount },
-                      ...state.accounts.map((a) => ({
-                        value: a.id,
-                        label: a.name,
-                        dotColor: a.color,
-                      })),
+                      ...state.accounts
+                        .filter((a) => !a.isArchived)
+                        .map((a) => ({
+                          value: a.id,
+                          label: a.name,
+                          dotColor: a.color,
+                        })),
                     ]}
                   />
                   <button
@@ -852,25 +867,116 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {netWorth.accounts.map(({ account, computedBalance }) => (
-              <div key={account.id} className="rounded-2xl surface-subtle p-4 flex flex-col justify-between gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: account.color || '#10B981' }}
-                    />
-                    <div className="text-xs font-semibold truncate">{account.name}</div>
-                  </div>
-                  {account.maskedNumber && (
-                    <span className="text-[10px] text-[var(--text-tertiary)] font-mono shrink-0">
-                      {account.maskedNumber}
-                    </span>
+            {netWorth.accounts.map(({ account, computedBalance }) => {
+              const isEditing = editingAccountId === account.id;
+              return (
+                <div key={account.id} className="rounded-2xl surface-subtle p-4 flex flex-col justify-between gap-2.5">
+                  {isEditing ? (
+                    <div className="space-y-2">
+                      <input
+                        type="text"
+                        value={editAccName}
+                        onChange={(e) => setEditAccName(e.target.value)}
+                        placeholder={t.accountNamePlaceholder}
+                        className="w-full rounded-lg px-2.5 py-1.5 text-xs bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                      />
+                      <div>
+                        <label className="text-[10px] text-[var(--text-tertiary)] block mb-0.5">
+                          {t.openingBalancePlaceholder}
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={editAccOpening}
+                          onChange={(e) => setEditAccOpening(e.target.value.replace(/[^0-9-]/g, ''))}
+                          className="w-full rounded-lg px-2.5 py-1.5 text-xs tabular-nums bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                        />
+                      </div>
+                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingAccountId(null)}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[var(--bg-surface)] text-[var(--text-secondary)] cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const trimmed = editAccName.trim();
+                            if (!trimmed) return;
+                            const parsedOpening =
+                              Number.parseInt(editAccOpening.replace(/[^0-9-]/g, ''), 10) || 0;
+                            updateAccount(account.id, {
+                              name: trimmed,
+                              openingBalance: parsedOpening,
+                            });
+                            setEditingAccountId(null);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500 text-white cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" /> {lang === 'vi' ? 'Lưu' : 'Save'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: account.color || '#10B981' }}
+                          />
+                          <div className="text-xs font-semibold truncate">{account.name}</div>
+                        </div>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            aria-label={lang === 'vi' ? 'Sửa ví' : 'Edit account'}
+                            onClick={() => {
+                              setEditingAccountId(account.id);
+                              setEditAccName(account.name);
+                              setEditAccOpening(String(account.openingBalance));
+                            }}
+                            className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-emerald-500 hover:bg-emerald-500/10 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={lang === 'vi' ? 'Lưu trữ ví' : 'Archive account'}
+                            onClick={() =>
+                              setActiveDialog({
+                                mode: 'confirm',
+                                tone: 'danger',
+                                title: lang === 'vi' ? 'Lưu trữ tài khoản?' : 'Archive account?',
+                                description:
+                                  lang === 'vi'
+                                    ? `Ẩn "${account.name}" khỏi tổng số dư hiện tại? Lịch sử giao dịch cũ vẫn được giữ nguyên.`
+                                    : `Hide "${account.name}" from active net worth? Past transaction history will remain intact.`,
+                                confirmLabel: lang === 'vi' ? 'Lưu trữ' : 'Archive',
+                                onConfirm: () => archiveAccount(account.id),
+                              })
+                            }
+                            className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="text-base font-bold tabular-nums">{formatMoney(computedBalance)}</div>
+                        {account.maskedNumber && (
+                          <span className="text-[10px] text-[var(--text-tertiary)] font-mono shrink-0">
+                            {account.maskedNumber}
+                          </span>
+                        )}
+                      </div>
+                    </>
                   )}
                 </div>
-                <div className="text-base font-bold tabular-nums">{formatMoney(computedBalance)}</div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -958,6 +1064,97 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
           <p className="text-[11px] text-[var(--text-tertiary)]">
             {state.categories.length} {t.categoriesConfigured}
           </p>
+          {state.categories.some((c) => !c.isSystem) && (
+            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1 pt-1">
+              {state.categories
+                .filter((c) => !c.isSystem)
+                .map((cat) => {
+                  const isEditing = editingCategoryId === cat.id;
+                  return (
+                    <div
+                      key={cat.id}
+                      className="rounded-xl surface-subtle px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      {isEditing ? (
+                        <div className="flex items-center gap-1.5 flex-1">
+                          <input
+                            type="text"
+                            value={editCatName}
+                            onChange={(e) => setEditCatName(e.target.value)}
+                            className="flex-1 rounded-lg px-2 py-1 text-xs bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (editCatName.trim()) {
+                                updateCustomCategory(cat.id, { name: editCatName.trim() });
+                              }
+                              setEditingCategoryId(null);
+                            }}
+                            className="p-1 rounded-lg bg-emerald-500 text-white cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingCategoryId(null)}
+                            className="p-1 rounded-lg bg-[var(--bg-surface)] text-[var(--text-secondary)] cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: cat.color }}
+                            />
+                            <span className="font-medium truncate">{cat.name}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-tertiary)] shrink-0">
+                              {cat.appliesTo === 'income' ? t.income : t.expense}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              aria-label={lang === 'vi' ? 'Đổi tên danh mục' : 'Rename category'}
+                              onClick={() => {
+                                setEditingCategoryId(cat.id);
+                                setEditCatName(cat.name);
+                              }}
+                              className="p-1 text-[var(--text-tertiary)] hover:text-emerald-500 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={lang === 'vi' ? 'Xóa danh mục' : 'Delete category'}
+                              onClick={() =>
+                                setActiveDialog({
+                                  mode: 'confirm',
+                                  tone: 'danger',
+                                  title: lang === 'vi' ? 'Xóa danh mục tùy chỉnh?' : 'Delete custom category?',
+                                  description:
+                                    lang === 'vi'
+                                      ? `Xóa "${cat.name}"? Các giao dịch đang dùng danh mục này vẫn được giữ lại ở trạng thái Chưa phân loại.`
+                                      : `Delete "${cat.name}"? Existing transactions using it will remain safe as Uncategorized.`,
+                                  confirmLabel: lang === 'vi' ? 'Xóa danh mục' : 'Delete',
+                                  onConfirm: () => deleteCustomCategory(cat.id),
+                                })
+                              }
+                              className="p-1 text-[var(--text-tertiary)] hover:text-rose-500 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
         </section>
       </div>
 
@@ -1030,7 +1227,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
               </label>
               <button
                 type="button"
-                onClick={handleExportAllCsv}
+                onClick={() => void handleExportAllCsv()}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[var(--bg-surface)] border border-[var(--border-hairline)] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" /> {t.exportAllCsv}
@@ -1205,18 +1402,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
 
         {showAdvanced && (
           <div className="px-5 pb-5 pt-1 space-y-4 border-t border-[var(--border-hairline)]">
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-              <span className="text-xs text-[var(--text-secondary)]">
-                {lang === 'vi' ? 'Kiểm thử bộ đọc thông báo ngân hàng' : 'Test local bank alert parser'}
-              </span>
-              <button
-                type="button"
-                onClick={onOpenSimulator}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold surface-subtle hover:border-emerald-500/40 cursor-pointer"
-              >
-                <BellRing className="w-3.5 h-3.5 text-emerald-500" /> {t.openSimulator}
-              </button>
-            </div>
+            {(!androidStatus.isNativeAndroid || androidStatus.isDebugBuild) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <span className="text-xs text-[var(--text-secondary)]">
+                  {lang === 'vi' ? 'Kiểm thử bộ đọc thông báo ngân hàng' : 'Test local bank alert parser'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenSimulator}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold surface-subtle hover:border-emerald-500/40 cursor-pointer"
+                >
+                  <BellRing className="w-3.5 h-3.5 text-emerald-500" /> {t.openSimulator}
+                </button>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <label className="text-[11px] font-medium text-[var(--text-secondary)] block">

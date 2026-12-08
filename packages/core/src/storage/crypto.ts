@@ -20,15 +20,72 @@ function fromBase64(b64: string): Uint8Array {
   return bytes;
 }
 
-export async function hashPasscode(passcode: string): Promise<string> {
+const PASSCODE_PBKDF2_PREFIX = 'pbkdf2_v2:';
+const PASSCODE_PBKDF2_ITERATIONS = 120_000;
+
+async function derivePasscodeBits(passcode: string, salt: Uint8Array): Promise<Uint8Array> {
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(passcode),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: salt as BufferSource,
+      iterations: PASSCODE_PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  return new Uint8Array(bits);
+}
+
+function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+async function legacyHashPasscodeV1(passcode: string): Promise<string> {
   const enc = new TextEncoder().encode(`money-tracker-v1:${passcode}`);
   const digest = await crypto.subtle.digest('SHA-256', enc);
   return toBase64(new Uint8Array(digest));
 }
 
+export async function hashPasscode(passcode: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const derived = await derivePasscodeBits(passcode, salt);
+  return `${PASSCODE_PBKDF2_PREFIX}${toBase64(salt)}:${toBase64(derived)}`;
+}
+
 export async function verifyPasscode(passcode: string, expectedHash: string): Promise<boolean> {
-  const computed = await hashPasscode(passcode);
+  if (expectedHash.startsWith(PASSCODE_PBKDF2_PREFIX)) {
+    const rest = expectedHash.slice(PASSCODE_PBKDF2_PREFIX.length);
+    const parts = rest.split(':');
+    if (parts.length !== 2) return false;
+    try {
+      const salt = fromBase64(parts[0]);
+      const expectedBytes = fromBase64(parts[1]);
+      const actualBytes = await derivePasscodeBits(passcode, salt);
+      return timingSafeEqual(actualBytes, expectedBytes);
+    } catch {
+      return false;
+    }
+  }
+  // Backwards-compatible verification for legacy v1 SHA-256 hashes
+  const computed = await legacyHashPasscodeV1(passcode);
   return computed === expectedHash;
+}
+
+export function isLegacyPasscodeHash(storedHash: string): boolean {
+  return Boolean(storedHash) && !storedHash.startsWith(PASSCODE_PBKDF2_PREFIX);
 }
 
 export interface EncryptedVaultPayload {

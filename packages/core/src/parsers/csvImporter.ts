@@ -65,9 +65,25 @@ function parseMoneyCell(raw?: string): number | null {
   if (!trimmed || trimmed === '-' || trimmed === '0') return null;
 
   const negative = trimmed.startsWith('-') || (trimmed.startsWith('(') && trimmed.endsWith(')'));
-  const digits = trimmed.replace(/[^0-9]/g, '');
+  const unsigned = trimmed.replace(/^[+-]/, '').replace(/^\((.*)\)$/, '$1');
+
+  // Detect fractional decimal suffix (e.g., "185,000.00", "185.000,00", "150000.50")
+  // so ".00" is never stripped into a 100x inflated integer!
+  let integerPart = unsigned;
+  let fracPart = 0;
+  const dotDecimal = /^([0-9,]+)\.(\d{1,2})$/.exec(unsigned);
+  const commaDecimal = /^([0-9.]+),(\d{1,2})$/.exec(unsigned);
+  if (dotDecimal) {
+    integerPart = dotDecimal[1];
+    fracPart = Number.parseFloat(`0.${dotDecimal[2]}`);
+  } else if (commaDecimal) {
+    integerPart = commaDecimal[1];
+    fracPart = Number.parseFloat(`0.${commaDecimal[2]}`);
+  }
+
+  const digits = integerPart.replace(/[^0-9]/g, '');
   if (!digits) return null;
-  const val = Number.parseInt(digits, 10);
+  const val = Math.round(Number.parseInt(digits, 10) + fracPart);
   if (!Number.isFinite(val) || val === 0) return null;
   return negative ? -val : val;
 }

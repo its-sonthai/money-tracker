@@ -14,6 +14,7 @@ export function formatVND(amount: number, options?: { compact?: boolean; signed?
     if (abs >= 1_000) {
       return `${sign}${Math.round(abs / 1_000)}k ₫`;
     }
+    return `${sign}${abs} ₫`;
   }
 
   const formatted = new Intl.NumberFormat('en-US', {
@@ -61,9 +62,27 @@ export function generateId(prefix: string): string {
 }
 
 export function toMonthKey(isoDate: string): string {
-  return isoDate.slice(0, 7); // YYYY-MM
+  const trimmed = isoDate.trim();
+  if (/^\d{4}-\d{2}$/.test(trimmed)) return trimmed;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed.slice(0, 7);
+  const dt = new Date(trimmed);
+  if (!Number.isNaN(dt.getTime())) {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    return `${y}-${m}`;
+  }
+  return trimmed.slice(0, 7); // fallback YYYY-MM
 }
 
 export function toDayKey(isoDate: string): string {
-  return isoDate.slice(0, 10); // YYYY-MM-DD
+  const trimmed = isoDate.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const dt = new Date(trimmed);
+  if (!Number.isNaN(dt.getTime())) {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return trimmed.slice(0, 10); // fallback YYYY-MM-DD
 }

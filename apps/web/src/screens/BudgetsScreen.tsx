@@ -4,6 +4,7 @@ import {
   Bell,
   BellOff,
   Check,
+  Pencil,
   PieChart as PieChartIcon,
   Plus,
   RotateCcw,
@@ -14,20 +15,24 @@ import {
 } from 'lucide-react';
 import {
   isWithinQuietHours,
+  type Budget,
   type BudgetPeriodType,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
 import { AppSelect } from '../components/AppSelect.tsx';
 import { AppDatePicker, AppTimePicker } from '../components/AppDateTimePicker.tsx';
+import { AppDialog, type AppDialogConfig } from '../components/AppDialog.tsx';
 
 export const BudgetsScreen: React.FC = () => {
   const {
     state,
     t,
+    lang,
     catLabel,
     budgetEvaluations,
     anomalies,
     addBudget,
+    updateBudget,
     toggleBudgetAlerts,
     deleteBudget,
     updateAnomalyConfig,
@@ -38,6 +43,8 @@ export const BudgetsScreen: React.FC = () => {
   } = useMoneyTracker();
 
   const [showAddBudget, setShowAddBudget] = useState(false);
+  const [editingBudgetId, setEditingBudgetId] = useState<string | null>(null);
+  const [activeDialog, setActiveDialog] = useState<AppDialogConfig | null>(null);
   const [showAnomalySettings, setShowAnomalySettings] = useState(false);
 
   const [bName, setBName] = useState('');
@@ -65,7 +72,29 @@ export const BudgetsScreen: React.FC = () => {
     custom: t.periodCustom,
   };
 
-  const handleCreateBudget = (e: React.FormEvent) => {
+  const resetBudgetForm = () => {
+    setEditingBudgetId(null);
+    setBName('');
+    setBPeriod('monthly');
+    setBCategoryId('');
+    setBLimit('3000000');
+    setBThresholds('50, 80, 100');
+  };
+
+  const startEditBudget = (budget: Budget) => {
+    setEditingBudgetId(budget.id);
+    setBName(budget.name);
+    setBPeriod(budget.periodType);
+    setBCategoryId(budget.categoryId ?? '');
+    setBLimit(String(budget.amountLimit));
+    if (budget.startDate) setBStart(budget.startDate.slice(0, 10));
+    if (budget.endDate) setBEnd(budget.endDate.slice(0, 10));
+    setBThresholds(budget.alertThresholds.join(', '));
+    setShowAddBudget(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSaveBudget = (e: React.FormEvent) => {
     e.preventDefault();
     const limit = Number.parseInt(bLimit.replace(/[^0-9]/g, ''), 10);
     if (!limit || limit <= 0) return;
@@ -80,20 +109,34 @@ export const BudgetsScreen: React.FC = () => {
       ? catLabel(catObj)
       : `${periodLabels[bPeriod]} — ${t.allSpending}`;
 
-    addBudget({
-      name: bName.trim() || fallbackName,
-      periodType: bPeriod,
-      categoryId: bCategoryId || undefined,
-      amountLimit: limit,
-      currency: 'VND',
-      startDate: bPeriod === 'custom' ? bStart || undefined : undefined,
-      endDate: bPeriod === 'custom' ? bEnd || undefined : undefined,
-      alertThresholds: thresholds.length > 0 ? thresholds : [50, 80, 100],
-      alertsEnabled: true,
-    });
+    const resolvedName = bName.trim() || fallbackName;
+    const resolvedThresholds = thresholds.length > 0 ? thresholds : [50, 80, 100];
 
-    setBName('');
-    setBCategoryId('');
+    if (editingBudgetId) {
+      updateBudget(editingBudgetId, {
+        name: resolvedName,
+        periodType: bPeriod,
+        categoryId: bCategoryId || undefined,
+        amountLimit: limit,
+        startDate: bPeriod === 'custom' ? bStart || undefined : undefined,
+        endDate: bPeriod === 'custom' ? bEnd || undefined : undefined,
+        alertThresholds: resolvedThresholds,
+      });
+    } else {
+      addBudget({
+        name: resolvedName,
+        periodType: bPeriod,
+        categoryId: bCategoryId || undefined,
+        amountLimit: limit,
+        currency: 'VND',
+        startDate: bPeriod === 'custom' ? bStart || undefined : undefined,
+        endDate: bPeriod === 'custom' ? bEnd || undefined : undefined,
+        alertThresholds: resolvedThresholds,
+        alertsEnabled: true,
+      });
+    }
+
+    resetBudgetForm();
     setShowAddBudget(false);
   };
 
@@ -119,7 +162,14 @@ export const BudgetsScreen: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setShowAddBudget((s) => !s)}
+            onClick={() => {
+              if (showAddBudget && !editingBudgetId) {
+                setShowAddBudget(false);
+              } else {
+                resetBudgetForm();
+                setShowAddBudget(true);
+              }
+            }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--text-primary)] text-[var(--bg-canvas)] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> {t.newBudget}
@@ -127,14 +177,23 @@ export const BudgetsScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Add Budget Form */}
+      {/* Add / Edit Budget Form */}
       {showAddBudget && (
-        <form onSubmit={handleCreateBudget} className="surface-card rounded-3xl p-5 space-y-4">
+        <form onSubmit={handleSaveBudget} className="surface-card rounded-3xl p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">{t.createBudgetTitle}</h2>
+            <h2 className="text-sm font-semibold">
+              {editingBudgetId
+                ? lang === 'vi'
+                  ? 'Chỉnh sửa ngân sách'
+                  : 'Edit Budget'
+                : t.createBudgetTitle}
+            </h2>
             <button
               type="button"
-              onClick={() => setShowAddBudget(false)}
+              onClick={() => {
+                resetBudgetForm();
+                setShowAddBudget(false);
+              }}
               className="p-1.5 rounded-lg hover:bg-[var(--bg-subtle)] cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -455,6 +514,14 @@ export const BudgetsScreen: React.FC = () => {
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      onClick={() => startEditBudget(ev.budget)}
+                      aria-label={lang === 'vi' ? 'Chỉnh sửa ngân sách' : 'Edit budget'}
+                      className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-emerald-500 hover:bg-emerald-500/10 cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => toggleBudgetAlerts(ev.budget.id)}
                       className={`p-1.5 rounded-lg cursor-pointer ${
                         ev.budget.alertsEnabled
@@ -470,7 +537,20 @@ export const BudgetsScreen: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteBudget(ev.budget.id)}
+                      onClick={() =>
+                        setActiveDialog({
+                          mode: 'confirm',
+                          tone: 'danger',
+                          title: lang === 'vi' ? 'Xóa ngân sách?' : 'Delete budget?',
+                          description:
+                            lang === 'vi'
+                              ? `Xóa ngân sách "${ev.budget.name}"? Các giao dịch đã ghi nhận vẫn được giữ nguyên.`
+                              : `Delete budget "${ev.budget.name}"? Your recorded transactions will not be affected.`,
+                          confirmLabel: lang === 'vi' ? 'Xóa ngân sách' : 'Delete',
+                          onConfirm: () => deleteBudget(ev.budget.id),
+                        })
+                      }
+                      aria-label={lang === 'vi' ? 'Xóa ngân sách' : 'Delete budget'}
                       className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -521,6 +601,8 @@ export const BudgetsScreen: React.FC = () => {
           })}
         </div>
       )}
+
+      <AppDialog dialog={activeDialog} onClose={() => setActiveDialog(null)} />
     </div>
   );
 };

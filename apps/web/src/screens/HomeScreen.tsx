@@ -127,15 +127,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 type="button"
                 onClick={togglePrivacyBlur}
                 aria-label={t.privacyBlur}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-medium transition-colors cursor-pointer"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-medium transition-colors cursor-pointer"
               >
                 {isBalanceHidden ? (
                   <>
-                    <EyeOff className="w-3.5 h-3.5" />
+                    <EyeOff className="w-4 h-4" />
                     <span>***</span>
                   </>
                 ) : (
-                  <Eye className="w-3.5 h-3.5" />
+                  <Eye className="w-4 h-4" />
                 )}
               </button>
             </div>

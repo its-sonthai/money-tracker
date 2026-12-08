@@ -70,6 +70,8 @@ const MoneyTrackerShell: React.FC = () => {
     anomalies,
     cloudBanner,
     dismissCloudBanner,
+    storageWarning,
+    dismissStorageWarning,
     resolvedTheme,
     toggleTheme,
     lockVaultNow,
@@ -328,6 +330,18 @@ const MoneyTrackerShell: React.FC = () => {
         </header>
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-10">
+          {storageWarning && (
+            <div className="mb-4 rounded-2xl bg-amber-500/12 border border-amber-500/30 px-4 py-3 flex items-center justify-between gap-3 text-xs text-amber-600 dark:text-amber-400">
+              <span className="font-medium leading-relaxed">{storageWarning}</span>
+              <button
+                type="button"
+                onClick={dismissStorageWarning}
+                className="p-1 rounded-lg hover:bg-amber-500/15 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           {cloudBanner && (
             <div className="mb-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-500">
               <div className="flex items-center gap-2 min-w-0">
@@ -368,13 +382,23 @@ const MoneyTrackerShell: React.FC = () => {
         </main>
       </div>
 
-      {/* Mobile-First Bottom Navigation Bar */}
+      {/* Floating Quick-Add FAB (Mobile, perfectly unobstructed above bottom-right) */}
+      <button
+        type="button"
+        onClick={() => setQuickAddOpen(true)}
+        aria-label={t.quickAdd}
+        className="lg:hidden fixed bottom-20 right-4 z-40 w-14 h-14 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white shadow-xl shadow-emerald-500/35 flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+      >
+        <Plus className="w-6 h-6" />
+      </button>
+
+      {/* Symmetric 5-Tab Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Primary Navigation"
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md px-1"
       >
-        <div className="max-w-lg mx-auto grid grid-cols-6 items-center h-16">
-          {navItems.slice(0, 2).map((item) => {
+        <div className="max-w-lg mx-auto grid grid-cols-5 items-center h-16">
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -382,7 +406,7 @@ const MoneyTrackerShell: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-1 cursor-pointer ${
+                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 min-h-[48px] cursor-pointer transition-colors ${
                   active ? 'text-emerald-500' : 'text-[var(--text-tertiary)]'
                 }`}
               >
@@ -391,43 +415,11 @@ const MoneyTrackerShell: React.FC = () => {
                   {item.label}
                 </span>
                 {item.badge && (
-                  <span className="absolute top-0.5 right-2.5 w-4 h-4 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center">
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-
-          <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={() => setQuickAddOpen(true)}
-              aria-label={t.quickAdd}
-              className="w-12 h-12 -mt-5 rounded-2xl bg-emerald-500 text-white shadow-lg shadow-emerald-500/30 flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-            >
-              <Plus className="w-6 h-6" />
-            </button>
-          </div>
-
-          {navItems.slice(2).map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-1 cursor-pointer ${
-                  active ? 'text-emerald-500' : 'text-[var(--text-tertiary)]'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] font-medium truncate max-w-full px-0.5">
-                  {item.label}
-                </span>
-                {item.badge && (
-                  <span className="absolute top-0.5 right-2.5 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
+                  <span
+                    className={`absolute top-1 right-3 min-w-[16px] h-4 px-1 rounded-full text-white text-[9px] font-bold flex items-center justify-center ${
+                      item.id === 'budgets' ? 'bg-rose-500' : 'bg-amber-500'
+                    }`}
+                  >
                     {item.badge}
                   </span>
                 )}

@@ -26,6 +26,7 @@ import {
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
 import { AppSelect } from '../components/AppSelect.tsx';
 import { formatLocalizedMonth } from '../i18n/translations.ts';
+import { exportPrintablePdfReport, exportTextFile } from '../utils/fileExport.ts';
 
 function getRecentMonthKeys(count: number): string[] {
   const now = new Date();
@@ -56,38 +57,27 @@ export const ReportsScreen: React.FC = () => {
   const report = useMemo(() => getReportForMonth(selectedMonth), [getReportForMonth, selectedMonth]);
   const monthLabel = formatLocalizedMonth(selectedMonth, lang);
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     const monthTxs = state.transactions.filter(
       (tx) => !tx.deletedAt && toMonthKey(tx.occurredAt) === selectedMonth
     );
     const csv = exportTransactionsToCsv(monthTxs, state.accounts, state.categories);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `money-tracker-${selectedMonth}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    await exportTextFile({
+      fileName: `money-tracker-${selectedMonth}.csv`,
+      mimeType: 'text/csv',
+      content: csv,
+      dialogTitle: `CSV — ${monthLabel}`,
+    });
     recordAudit('CSV_EXPORTED', 'report', `Exported CSV report for ${selectedMonth}.`);
   };
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     const html = buildPrintableMonthlyReportHtml(report);
-    const popup = window.open('', '_blank', 'width=900,height=720');
-    if (popup) {
-      popup.document.write(html);
-      popup.document.close();
-      popup.focus();
-      setTimeout(() => popup.print(), 250);
-    } else {
-      const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `money-tracker-report-${selectedMonth}.html`;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
+    await exportPrintablePdfReport({
+      jobName: `Money Tracker — ${selectedMonth}`,
+      fallbackFileName: `money-tracker-report-${selectedMonth}.html`,
+      html,
+    });
     recordAudit('PDF_REPORT_GENERATED', 'report', `Generated printable PDF report for ${selectedMonth}.`);
   };
 
@@ -119,14 +109,14 @@ export const ReportsScreen: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={handleExportCsv}
+            onClick={() => void handleExportCsv()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold surface-card hover:border-emerald-500/40 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" /> {t.exportCsvFree}
           </button>
           <button
             type="button"
-            onClick={handleExportPdf}
+            onClick={() => void handleExportPdf()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" /> {t.exportPdf}

@@ -495,6 +495,15 @@ export function exportTransactionsToCsv(
   return lines.join('\n');
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * Generates clean, self-contained HTML formatted for browser Save-as-PDF / Print export.
  */
@@ -503,7 +512,7 @@ export function buildPrintableMonthlyReportHtml(report: MonthlyFinancialReport):
     .map(
       (item) => `
       <tr>
-        <td>${item.categoryName}</td>
+        <td>${escapeHtml(item.categoryName)}</td>
         <td style="text-align:right">${formatVND(item.amount)}</td>
         <td style="text-align:right">${item.percentage}%</td>
         <td style="text-align:right">${item.changePercent === null ? '—' : `${item.changePercent > 0 ? '+' : ''}${item.changePercent}%`}</td>
@@ -515,7 +524,7 @@ export function buildPrintableMonthlyReportHtml(report: MonthlyFinancialReport):
     .map(
       (b) => `
       <tr>
-        <td>${b.budget.name}</td>
+        <td>${escapeHtml(b.budget.name)}</td>
         <td style="text-align:right">${formatVND(b.budget.amountLimit)}</td>
         <td style="text-align:right">${formatVND(b.spent)}</td>
         <td style="text-align:right">${b.percentUsed}%</td>
@@ -524,14 +533,14 @@ export function buildPrintableMonthlyReportHtml(report: MonthlyFinancialReport):
     .join('');
 
   const insightItems = report.insights
-    .map((ins) => `<li><strong>${ins.title}</strong> — ${ins.detail}</li>`)
+    .map((ins) => `<li><strong>${escapeHtml(ins.title)}</strong> — ${escapeHtml(ins.detail)}</li>`)
     .join('');
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Money Tracker — Monthly Report (${report.monthLabel})</title>
+  <title>Money Tracker — Monthly Report (${escapeHtml(report.monthLabel)})</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; color: #0f172a; margin: 36px; line-height: 1.5; }
     h1 { font-size: 24px; margin: 0 0 4px; }
@@ -551,7 +560,7 @@ export function buildPrintableMonthlyReportHtml(report: MonthlyFinancialReport):
 </head>
 <body>
   <h1>Money Tracker — Monthly Financial Report</h1>
-  <div class="sub">${report.monthLabel} • Generated locally from verified ledger entries</div>
+  <div class="sub">${escapeHtml(report.monthLabel)} • Generated locally from verified ledger entries</div>
   <div class="grid">
     <div class="card"><div class="label">Opening Balance</div><div class="value">${formatVND(report.openingBalance)}</div></div>
     <div class="card"><div class="label">Total Income</div><div class="value" style="color:#059669">${formatVND(report.totalIncome)}</div></div>

@@ -192,8 +192,8 @@ export function parseBankNotification(
 ): NotificationParseResult {
   const combined = `${notification.title} ${notification.body}`.trim();
 
-  // 1. Strict allowlist enforcement
-  if (allowedPackageNames && allowedPackageNames.length > 0) {
+  // 1. Strict allowlist enforcement (empty array [] rejects ALL packages)
+  if (allowedPackageNames !== undefined) {
     const allowedSet = new Set(allowedPackageNames.map((p) => p.toLowerCase()));
     if (!allowedSet.has(notification.packageName.toLowerCase())) {
       return {

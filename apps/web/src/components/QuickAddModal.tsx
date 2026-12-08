@@ -29,7 +29,8 @@ interface QuickAddModalProps {
 
 type QuickTab = 'expense' | 'income' | 'transfer';
 
-const QUICK_VND_CHIPS = [50_000, 100_000, 200_000, 500_000, 1_000_000];
+const QUICK_VND_CHIPS = [20_000, 50_000, 100_000, 200_000, 500_000];
+const MAX_SAFE_VND = 999_999_999_999_999;
 
 export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) => {
   const { state, t, catLabel, addManualTransaction, addInternalTransfer } = useMoneyTracker();
@@ -89,7 +90,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
   };
 
   const handleAddChip = (delta: number) => {
-    setAmountInput(String(numericAmount + delta));
+    const next = Math.min(MAX_SAFE_VND, numericAmount + delta);
+    setAmountInput(String(next));
     setError(null);
   };
 
@@ -97,12 +99,15 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
     e.preventDefault();
     setError(null);
 
-    if (numericAmount <= 0) {
+    if (numericAmount <= 0 || numericAmount > MAX_SAFE_VND) {
       setError(t.enterValidAmount);
       return;
     }
 
-    const occurredAt = new Date(dateValue).toISOString();
+    const parsedDate = new Date(dateValue);
+    const occurredAt = Number.isNaN(parsedDate.getTime())
+      ? new Date().toISOString()
+      : parsedDate.toISOString();
 
     if (tab === 'transfer') {
       if (activeAccounts.length < 2) {
@@ -263,7 +268,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
                 inputMode="numeric"
                 value={numericAmount > 0 ? numericAmount.toLocaleString('en-US') : ''}
                 onChange={(e) => {
-                  setAmountInput(e.target.value.replace(/[^0-9]/g, ''));
+                  setAmountInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 15));
                   setError(null);
                 }}
                 placeholder="0"

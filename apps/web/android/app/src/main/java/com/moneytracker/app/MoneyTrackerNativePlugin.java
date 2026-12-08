@@ -5,6 +5,7 @@ import android.accounts.Account;
 import android.accounts.AccountManager;
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -17,14 +18,20 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
 import android.provider.Settings;
 import android.view.View;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.credentials.ClearCredentialStateRequest;
@@ -53,12 +60,16 @@ import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.common.api.Scope;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONException;
 
 @CapacitorPlugin(
@@ -77,6 +88,7 @@ public class MoneyTrackerNativePlugin extends Plugin {
     private ActivityResultLauncher<IntentSenderRequest> driveAuthLauncher;
     private PluginCall pendingDriveAuthCall;
     private long driveConsentLaunchedAtMs = 0L;
+    private WebView activePrintWebView;
 
     @Override
     public void load() {
@@ -110,6 +122,10 @@ public class MoneyTrackerNativePlugin extends Plugin {
     protected void handleOnDestroy() {
         MoneyTrackerEventBus.setListener(null);
         pendingDriveAuthCall = null;
+        if (activePrintWebView != null) {
+            activePrintWebView.destroy();
+            activePrintWebView = null;
+        }
         super.handleOnDestroy();
     }
 
@@ -177,6 +193,7 @@ public class MoneyTrackerNativePlugin extends Plugin {
         ret.put("notificationAccessGranted", isNotificationListenerEnabled(getContext()));
         ret.put("postNotificationsGranted", isPostNotificationsGranted(getContext()));
         ret.put("androidSdkInt", Build.VERSION.SDK_INT);
+        ret.put("isDebugBuild", BuildConfig.DEBUG);
         call.resolve(ret);
     }
 
@@ -580,6 +597,121 @@ public class MoneyTrackerNativePlugin extends Plugin {
             if (p.length() > 1) sb.append(p.substring(1));
         }
         return sb.length() > 0 ? sb.toString() : local;
+    }
+
+    @PluginMethod
+    public void shareTextFile(PluginCall call) {
+        String rawFileName = call.getString("fileName", "money-tracker-export.txt");
+        String mimeType = call.getString("mimeType", "text/plain");
+        String content = call.getString("content", "");
+        String dialogTitle = call.getString("dialogTitle", "Export File");
+
+        String safeName = (rawFileName == null ? "money-tracker-export.txt" : rawFileName)
+                .replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (safeName.isEmpty() || safeName.startsWith(".")) {
+            safeName = "money-tracker-export.txt";
+        }
+        String safeMime = (mimeType == null || mimeType.trim().isEmpty()) ? "text/plain" : mimeType.trim();
+
+        Context ctx = getContext();
+        try {
+            File exportDir = new File(ctx.getCacheDir(), "exports");
+            if (!exportDir.exists() && !exportDir.mkdirs()) {
+                call.reject("Could not create export directory.");
+                return;
+            }
+            File outFile = new File(exportDir, safeName);
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                fos.write((content != null ? content : "").getBytes(StandardCharsets.UTF_8));
+                fos.flush();
+            }
+
+            Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", outFile);
+            Intent sendIntent = new Intent(Intent.ACTION_SEND);
+            sendIntent.setType(safeMime);
+            sendIntent.putExtra(Intent.EXTRA_STREAM, uri);
+            sendIntent.putExtra(Intent.EXTRA_SUBJECT, safeName);
+            sendIntent.setClipData(ClipData.newRawUri(safeName, uri));
+            sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            Intent chooser = Intent.createChooser(sendIntent, dialogTitle);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            Activity activity = getActivity();
+            if (activity != null) {
+                activity.startActivity(chooser);
+            } else {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(chooser);
+            }
+
+            JSObject ret = new JSObject();
+            ret.put("shared", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed to share file: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void printHtmlDocument(PluginCall call) {
+        String jobName = call.getString("jobName", "Money Tracker Report");
+        String html = call.getString("html", "");
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Activity unavailable for printing.");
+            return;
+        }
+        if (html == null || html.isEmpty()) {
+            call.reject("Empty HTML report content.");
+            return;
+        }
+
+        final String safeJobName = (jobName == null || jobName.trim().isEmpty())
+                ? "Money Tracker Report"
+                : jobName.trim();
+        final AtomicBoolean completed = new AtomicBoolean(false);
+
+        activity.runOnUiThread(() -> {
+            try {
+                if (activePrintWebView != null) {
+                    activePrintWebView.destroy();
+                    activePrintWebView = null;
+                }
+                WebView printWebView = new WebView(activity);
+                printWebView.getSettings().setJavaScriptEnabled(false);
+                printWebView.getSettings().setAllowFileAccess(false);
+                printWebView.getSettings().setAllowContentAccess(false);
+                activePrintWebView = printWebView;
+
+                printWebView.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        if (!completed.compareAndSet(false, true)) return;
+                        try {
+                            PrintManager printManager = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
+                            if (printManager == null) {
+                                call.reject("Android PrintManager unavailable.");
+                                return;
+                            }
+                            PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(safeJobName);
+                            printManager.print(safeJobName, adapter, new PrintAttributes.Builder().build());
+                            JSObject ret = new JSObject();
+                            ret.put("printed", true);
+                            call.resolve(ret);
+                        } catch (Exception e) {
+                            call.reject("Failed to open print dialog: " + e.getMessage());
+                        }
+                    }
+                });
+
+                printWebView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+            } catch (Exception e) {
+                if (completed.compareAndSet(false, true)) {
+                    call.reject("Failed to prepare printable report: " + e.getMessage());
+                }
+            }
+        });
     }
 
     @PluginMethod

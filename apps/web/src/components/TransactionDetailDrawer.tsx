@@ -15,11 +15,21 @@ import {
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
 import { AppSelect } from './AppSelect.tsx';
+import { AppDateTimePicker } from './AppDateTimePicker.tsx';
+import { AppDialog, type AppDialogConfig } from './AppDialog.tsx';
 import { formatLocalizedDate } from '../i18n/translations.ts';
+import { compressReceiptImage } from '../utils/fileExport.ts';
 
 interface TransactionDetailDrawerProps {
   transaction: Transaction | null;
   onClose: () => void;
+}
+
+function toLocalDateTimeInput(isoOrDate: string): string {
+  const dt = new Date(isoOrDate);
+  const safe = Number.isNaN(dt.getTime()) ? new Date() : dt;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${safe.getFullYear()}-${pad(safe.getMonth() + 1)}-${pad(safe.getDate())}T${pad(safe.getHours())}:${pad(safe.getMinutes())}`;
 }
 
 export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = ({
@@ -39,6 +49,9 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
   } = useMoneyTracker();
 
   const [merchant, setMerchant] = useState('');
+  const [amountInput, setAmountInput] = useState('');
+  const [dateValue, setDateValue] = useState('');
+  const [accountId, setAccountId] = useState('');
   const [kind, setKind] = useState<TransactionKind>('expense');
   const [categoryId, setCategoryId] = useState('');
   const [subcategoryId, setSubcategoryId] = useState('');
@@ -47,10 +60,14 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
   const [locationLabel, setLocationLabel] = useState('');
   const [linkedContact, setLinkedContact] = useState('');
   const [rememberRule, setRememberRule] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<AppDialogConfig | null>(null);
 
   useEffect(() => {
     if (!transaction) return;
     setMerchant(transaction.merchant);
+    setAmountInput(String(Math.round(transaction.amount)));
+    setDateValue(toLocalDateTimeInput(transaction.occurredAt));
+    setAccountId(transaction.accountId);
     setKind(transaction.kind);
     setCategoryId(transaction.categoryId ?? '');
     setSubcategoryId(transaction.subcategoryId ?? '');
@@ -64,9 +81,13 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
   if (!transaction) return null;
 
   const liveTx = state.transactions.find((tx) => tx.id === transaction.id) ?? transaction;
+  const activeAccounts = state.accounts.filter((a) => !a.isArchived || a.id === liveTx.accountId);
   const account = state.accounts.find((a) => a.id === liveTx.accountId);
   const parentCategories = state.categories.filter((c) => !c.parentId);
   const subCategories = state.categories.filter((c) => c.parentId === categoryId);
+  const isLinkedTransfer = Boolean(liveTx.transferGroupId);
+
+  const parsedAmount = Number.parseInt(amountInput.replace(/[^0-9]/g, ''), 10) || 0;
 
   const kindOptions: { value: TransactionKind; label: string }[] =
     lang === 'vi'
@@ -91,6 +112,13 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const safeAmount =
+      parsedAmount > 0 && parsedAmount <= 999_999_999_999_999 ? parsedAmount : liveTx.amount;
+    const parsedDt = new Date(dateValue);
+    const safeOccurredAt = Number.isNaN(parsedDt.getTime())
+      ? liveTx.occurredAt
+      : parsedDt.toISOString();
+
     const tags = tagsInput
       .split(',')
       .map((s) => s.trim())
@@ -100,6 +128,9 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
       liveTx.id,
       {
         merchant: merchant.trim() || liveTx.merchant,
+        amount: safeAmount,
+        occurredAt: safeOccurredAt,
+        accountId: isLinkedTransfer ? liveTx.accountId : accountId || liveTx.accountId,
         kind,
         categoryId: categoryId || undefined,
         subcategoryId: subcategoryId || undefined,
@@ -114,26 +145,47 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
     onClose();
   };
 
-  const handleReceiptUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        attachReceipt(liveTx.id, {
-          fileName: file.name,
-          mimeType: file.type || 'image/png',
-          dataUrl: reader.result,
-          sizeBytes: file.size,
-        });
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressedDataUrl = await compressReceiptImage(file, 1024, 0.72);
+      attachReceipt(liveTx.id, {
+        fileName: file.name,
+        mimeType: 'image/jpeg',
+        dataUrl: compressedDataUrl,
+        sizeBytes: Math.round((compressedDataUrl.length * 3) / 4),
+      });
+    } catch {
+      // Ignore unreadable image
+    }
   };
 
-  const handleDelete = () => {
-    deleteTransaction(liveTx.id);
-    onClose();
+  const requestDelete = () => {
+    setConfirmDialog({
+      mode: 'confirm',
+      tone: 'danger',
+      title: isLinkedTransfer
+        ? lang === 'vi'
+          ? 'Xóa cặp chuyển khoản?'
+          : 'Delete transfer pair?'
+        : lang === 'vi'
+          ? 'Xóa giao dịch này?'
+          : 'Delete this transaction?',
+      description: isLinkedTransfer
+        ? lang === 'vi'
+          ? 'Cả 2 bút toán chuyển đi và nhận về sẽ bị xóa và số dư 2 ví sẽ được tính lại.'
+          : 'Both linked transfer entries will be deleted and account balances recalculated.'
+        : lang === 'vi'
+          ? `Xóa "${liveTx.merchant}"? Số dư tài khoản và ngân sách sẽ tự động cập nhật lại.`
+          : `Delete "${liveTx.merchant}"? Account balance and budgets will recalculate automatically.`,
+      confirmLabel: isLinkedTransfer ? t.deletePair : t.deleteBtn,
+      onConfirm: () => {
+        deleteTransaction(liveTx.id);
+        onClose();
+      },
+    });
   };
 
   return (
@@ -155,7 +207,7 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="p-5 space-y-5 flex-1">
+        <form onSubmit={handleSave} className="p-5 space-y-4 flex-1">
           <div className="rounded-2xl surface-subtle p-4 flex items-center justify-between">
             <div>
               <div className="text-[11px] uppercase tracking-wider text-[var(--text-tertiary)] font-medium">
@@ -167,8 +219,8 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
                 }`}
               >
                 {isBalanceHidden
-                  ? formatMoney(liveTx.amount)
-                  : `${liveTx.direction === 'inflow' ? '+' : '-'}${formatMoney(liveTx.amount)}`}
+                  ? formatMoney(parsedAmount || liveTx.amount)
+                  : `${liveTx.direction === 'inflow' ? '+' : '-'}${formatMoney(parsedAmount || liveTx.amount)}`}
               </div>
             </div>
             <span
@@ -191,6 +243,61 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
                 </span>
               </div>
               <p className="text-[var(--text-secondary)]">{liveTx.suggestion.reason}</p>
+            </div>
+          )}
+
+          {/* Editable Amount & Date/Time */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-medium text-[var(--text-secondary)]">
+                {t.amountVnd}
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={parsedAmount > 0 ? parsedAmount.toLocaleString('en-US') : ''}
+                onChange={(e) => setAmountInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 15))}
+                className="mt-1 w-full rounded-xl px-3 py-2 text-sm font-semibold tabular-nums surface-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-[var(--text-secondary)]">
+                {t.dateTimeLabel}
+              </label>
+              <AppDateTimePicker
+                title={t.dateTimeLabel}
+                value={dateValue}
+                onChange={setDateValue}
+                className="mt-1"
+              />
+            </div>
+          </div>
+
+          {/* Editable Account */}
+          {activeAccounts.length > 0 && (
+            <div>
+              <label className="text-xs font-medium text-[var(--text-secondary)]">
+                {t.accountLabel}
+              </label>
+              <AppSelect
+                title={t.accountLabel}
+                value={accountId}
+                onChange={setAccountId}
+                disabled={isLinkedTransfer}
+                className="mt-1"
+                options={activeAccounts.map((a) => ({
+                  value: a.id,
+                  label: a.name,
+                  dotColor: a.color,
+                }))}
+              />
+              {isLinkedTransfer && (
+                <p className="mt-1 text-[10px] text-[var(--text-tertiary)]">
+                  {lang === 'vi'
+                    ? 'Sửa số tiền/ngày sẽ tự đồng bộ cho cả 2 ví trong cặp chuyển khoản.'
+                    : 'Amount & date edits automatically synchronize across both linked transfer legs.'}
+                </p>
+              )}
             </div>
           )}
 
@@ -342,7 +449,7 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={handleReceiptUpload}
+                  onChange={(e) => void handleReceiptUpload(e)}
                   className="hidden"
                 />
               </label>
@@ -371,11 +478,11 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
           <div className="pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3">
             <button
               type="button"
-              onClick={handleDelete}
+              onClick={requestDelete}
               className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              {liveTx.transferGroupId ? t.deletePair : t.deleteBtn}
+              {isLinkedTransfer ? t.deletePair : t.deleteBtn}
             </button>
             <button
               type="submit"
@@ -386,6 +493,8 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
           </div>
         </form>
       </div>
+
+      <AppDialog dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
     </div>
   );
 };

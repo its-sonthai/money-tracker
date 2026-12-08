@@ -5,6 +5,7 @@ export interface NativePermissionStatus {
   notificationAccessGranted: boolean;
   postNotificationsGranted: boolean;
   androidSdkInt?: number;
+  isDebugBuild?: boolean;
 }
 
 export interface NativeBankDraftEvent {
@@ -50,6 +51,7 @@ interface MoneyTrackerNativePlugin {
     notificationAccessGranted: boolean;
     postNotificationsGranted: boolean;
     androidSdkInt: number;
+    isDebugBuild?: boolean;
   }>;
   openNotificationAccessSettings(): Promise<void>;
   requestPostNotificationsPermission(): Promise<{ granted: boolean }>;
@@ -67,6 +69,13 @@ interface MoneyTrackerNativePlugin {
   signInWithGoogle(options: { webClientId?: string }): Promise<NativeGoogleSignInResponse>;
   authorizeGoogleDrive(options: { accountEmail?: string }): Promise<NativeGoogleDriveAuthResponse>;
   signOutGoogle(): Promise<void>;
+  shareTextFile(options: {
+    fileName: string;
+    mimeType: string;
+    content: string;
+    dialogTitle?: string;
+  }): Promise<{ shared: boolean }>;
+  printHtmlDocument(options: { jobName: string; html: string }): Promise<{ printed: boolean }>;
   addListener(
     eventName: 'bankNotificationDraft',
     listenerFunc: (event: NativeBankDraftEvent) => void
@@ -102,6 +111,7 @@ export async function getAndroidNativeStatus(): Promise<NativePermissionStatus> 
       notificationAccessGranted: res.notificationAccessGranted,
       postNotificationsGranted: res.postNotificationsGranted,
       androidSdkInt: res.androidSdkInt,
+      isDebugBuild: Boolean(res.isDebugBuild),
     };
   } catch {
     return {
@@ -216,6 +226,34 @@ export async function nativeGoogleSignOut(): Promise<void> {
     await MoneyTrackerNative.signOutGoogle();
   } catch {
     // Ignore when no credential state exists
+  }
+}
+
+export async function nativeShareTextFile(options: {
+  fileName: string;
+  mimeType: string;
+  content: string;
+  dialogTitle?: string;
+}): Promise<boolean> {
+  if (!isNativeAndroidApp()) return false;
+  try {
+    const res = await MoneyTrackerNative.shareTextFile(options);
+    return Boolean(res?.shared);
+  } catch {
+    return false;
+  }
+}
+
+export async function nativePrintHtmlDocument(options: {
+  jobName: string;
+  html: string;
+}): Promise<boolean> {
+  if (!isNativeAndroidApp()) return false;
+  try {
+    const res = await MoneyTrackerNative.printHtmlDocument(options);
+    return Boolean(res?.printed);
+  } catch {
+    return false;
   }
 }
 

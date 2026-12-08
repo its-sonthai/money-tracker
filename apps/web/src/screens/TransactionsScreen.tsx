@@ -15,6 +15,8 @@ import {
 import {
   groupTransactionsForDisplay,
   ONE_TAP_QUICK_CATEGORY_IDS,
+  toDayKey,
+  toMonthKey,
   type Transaction,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
@@ -49,6 +51,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [search, setSearch] = useState('');
   const [accountFilter, setAccountFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [dateRange, setDateRange] = useState<'all' | 'today' | '7d' | 'this_month' | 'last_month'>('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'amount_desc' | 'amount_asc'>('newest');
 
   const allActive = useMemo(
     () => state.transactions.filter((tx) => !tx.deletedAt),
@@ -57,6 +61,13 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const now = new Date();
+    const todayKey = toDayKey(now.toISOString());
+    const thisMonthKey = toMonthKey(now.toISOString());
+    const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const lastMonthKey = toMonthKey(lastMonthDate.toISOString());
+    const sevenDaysAgoMs = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+
     return allActive
       .filter((tx) => {
         if (subTab === 'pending') return tx.categoryStatus === 'pending';
@@ -73,6 +84,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       .filter((tx) => (accountFilter === 'all' ? true : tx.accountId === accountFilter))
       .filter((tx) => (categoryFilter === 'all' ? true : tx.categoryId === categoryFilter))
       .filter((tx) => {
+        if (dateRange === 'all') return true;
+        if (dateRange === 'today') return toDayKey(tx.occurredAt) === todayKey;
+        if (dateRange === '7d') return new Date(tx.occurredAt).getTime() >= sevenDaysAgoMs;
+        if (dateRange === 'this_month') return toMonthKey(tx.occurredAt) === thisMonthKey;
+        if (dateRange === 'last_month') return toMonthKey(tx.occurredAt) === lastMonthKey;
+        return true;
+      })
+      .filter((tx) => {
         if (!q) return true;
         return (
           tx.merchant.toLowerCase().includes(q) ||
@@ -81,11 +100,22 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           tx.tags.some((tag) => tag.toLowerCase().includes(q))
         );
       })
-      .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
-  }, [allActive, subTab, accountFilter, categoryFilter, search]);
+      .sort((a, b) => {
+        if (sortBy === 'oldest') {
+          return new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime();
+        }
+        if (sortBy === 'amount_desc') {
+          return b.amount - a.amount || new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime();
+        }
+        if (sortBy === 'amount_asc') {
+          return a.amount - b.amount || new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime();
+        }
+        return new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime();
+      });
+  }, [allActive, subTab, accountFilter, categoryFilter, dateRange, sortBy, search]);
 
   const displayItems = useMemo(() => {
-    if (!groupedMode) {
+    if (!groupedMode || sortBy !== 'newest') {
       return filtered.map((tx) => ({
         type: 'single' as const,
         id: tx.id,
@@ -97,7 +127,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
       }));
     }
     return groupTransactionsForDisplay(filtered);
-  }, [filtered, groupedMode]);
+  }, [filtered, groupedMode, sortBy]);
 
   const quickCategoryObjects = ONE_TAP_QUICK_CATEGORY_IDS.map((id) =>
     state.categories.find((c) => c.id === id)
@@ -329,6 +359,37 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                     label: catLabel(c),
                     dotColor: c.color,
                   })),
+              ]}
+            />
+          </div>
+          <div className="sm:col-span-6 grid grid-cols-2 gap-2.5">
+            <AppSelect
+              title={lang === 'vi' ? 'Khoảng thời gian' : 'Date range'}
+              value={dateRange}
+              onChange={(val) =>
+                setDateRange(val as 'all' | 'today' | '7d' | 'this_month' | 'last_month')
+              }
+              className="text-xs"
+              options={[
+                { value: 'all', label: lang === 'vi' ? 'Mọi thời điểm' : 'All dates' },
+                { value: 'today', label: lang === 'vi' ? 'Hôm nay' : 'Today' },
+                { value: '7d', label: lang === 'vi' ? '7 ngày qua' : 'Last 7 days' },
+                { value: 'this_month', label: lang === 'vi' ? 'Tháng này' : 'This month' },
+                { value: 'last_month', label: lang === 'vi' ? 'Tháng trước' : 'Last month' },
+              ]}
+            />
+            <AppSelect
+              title={lang === 'vi' ? 'Sắp xếp' : 'Sort by'}
+              value={sortBy}
+              onChange={(val) =>
+                setSortBy(val as 'newest' | 'oldest' | 'amount_desc' | 'amount_asc')
+              }
+              className="text-xs"
+              options={[
+                { value: 'newest', label: lang === 'vi' ? 'Mới nhất' : 'Newest first' },
+                { value: 'oldest', label: lang === 'vi' ? 'Cũ nhất' : 'Oldest first' },
+                { value: 'amount_desc', label: lang === 'vi' ? 'Số tiền giảm dần' : 'Amount: High → Low' },
+                { value: 'amount_asc', label: lang === 'vi' ? 'Số tiền tăng dần' : 'Amount: Low → High' },
               ]}
             />
           </div>

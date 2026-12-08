@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle circular highlight inside adaptive safe zone -->
+    <path
+        android:fillColor="#10FFFFFF"
+        android:pathData="M54,18 A36,36 0 1,0 54,90 A36,36 0 1,0 54,18 Z" />
+
+    <!-- Wallet body (rounded rectangle centered in 108dp canvas) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M31,37 C31,33.686 33.686,31 37,31 L71,31 C74.314,31 77,33.686 77,37 L77,42 L35,42 C32.791,42 31,40.209 31,38 Z" />
+
+    <!-- Main wallet pocket -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M29,41 C29,38.791 30.791,37 33,37 L75,37 C77.209,37 79,38.791 79,41 L79,71 C79,74.314 76.314,77 73,77 L35,77 C31.686,77 29,74.314 29,71 Z" />
+
+    <!-- Subtle top flap crease -->
+    <path
+        android:fillColor="#059669"
+        android:pathData="M35,41 L73,41 L73,43.5 L35,43.5 Z" />
+
+    <!-- Wallet clasp flap on right edge -->
+    <path
+        android:fillColor="#047857"
+        android:pathData="M61,51 L80,51 C81.657,51 83,52.343 83,54 L83,62 C83,63.657 81.657,65 80,65 L61,65 C57.134,65 54,61.866 54,58 C54,54.134 57.134,51 61,51 Z" />
+
+    <!-- Clasp button dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M62,55.5 A2.5,2.5 0 1,0 62,60.5 A2.5,2.5 0 1,0 62,55.5 Z" />
+</vector>

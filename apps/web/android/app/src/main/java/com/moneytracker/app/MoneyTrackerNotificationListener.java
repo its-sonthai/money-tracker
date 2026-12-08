@@ -150,6 +150,7 @@ public class MoneyTrackerNotificationListener extends NotificationListenerServic
                     NotificationManager.IMPORTANCE_HIGH
             );
             channel.setDescription("Instant one-tap categorization for detected bank transactions");
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
             NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
                 nm.createNotificationChannel(channel);
@@ -180,6 +181,14 @@ public class MoneyTrackerNotificationListener extends NotificationListenerServic
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
+        Notification publicNotification = new NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Money Tracker")
+                .setContentText("New bank transaction detected — unlock to view")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .build();
+
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("You spent " + formatted)
@@ -189,6 +198,8 @@ public class MoneyTrackerNotificationListener extends NotificationListenerServic
                 ))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicNotification)
                 .setContentIntent(contentIntent)
                 .setAutoCancel(true);
 

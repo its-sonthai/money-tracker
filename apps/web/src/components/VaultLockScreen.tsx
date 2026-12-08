@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Fingerprint, Lock, ShieldCheck } from 'lucide-react';
+import { Lock, ShieldCheck } from 'lucide-react';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
 
 export const VaultLockScreen: React.FC = () => {
-  const { unlockVault, t } = useMoneyTracker();
+  const { unlockVault, t, lang } = useMoneyTracker();
   const [pin, setPin] = useState('');
   const [error, setError] = useState(false);
 
@@ -50,13 +50,13 @@ export const VaultLockScreen: React.FC = () => {
           </button>
         </form>
 
-        <div className="flex items-center justify-center gap-2 text-[11px] text-[var(--text-tertiary)]">
-          <Fingerprint className="w-3.5 h-3.5 text-emerald-500" />
-          <span>FaceID / Android Biometrics Ready</span>
-        </div>
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-[var(--text-tertiary)]">
-          <ShieldCheck className="w-3.5 h-3.5" />
-          <span>{t.googleFeature3}</span>
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+          <span>
+            {lang === 'vi'
+              ? 'Bảo vệ bằng mã PIN cục bộ (PBKDF2-SHA256)'
+              : 'Protected by local PIN (PBKDF2-SHA256)'}
+          </span>
         </div>
       </div>
     </div>

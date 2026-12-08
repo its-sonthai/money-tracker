@@ -22,6 +22,7 @@ import {
   generateId,
   generateMonthlyReport,
   hashPasscode,
+  isLegacyPasscodeHash,
   isValidCloudSnapshot,
   mergeCloudAndLocalState,
   parseBankNotification,
@@ -124,6 +125,8 @@ interface MoneyTrackerContextValue {
   toggleAutoCloudSync: () => void;
   cloudBanner: string | null;
   dismissCloudBanner: () => void;
+  storageWarning: string | null;
+  dismissStorageWarning: () => void;
   restoreFromEncryptedBackup: (
     rawJson: string,
     passphrase: string
@@ -209,6 +212,11 @@ interface MoneyTrackerContextValue {
     maskedNumber?: string;
     color: string;
   }) => Account;
+  updateAccount: (
+    accountId: string,
+    patch: Partial<Pick<Account, 'name' | 'openingBalance' | 'accountType' | 'bankCode' | 'color'>>
+  ) => void;
+  archiveAccount: (accountId: string) => void;
   updateAccountBalanceSource: (accountId: string, openingBalance: number) => void;
 
   // Categories & Rules
@@ -219,12 +227,23 @@ interface MoneyTrackerContextValue {
     color: string;
     icon: string;
   }) => void;
+  updateCustomCategory: (categoryId: string, patch: Partial<Pick<Category, 'name' | 'color' | 'appliesTo'>>) => void;
+  deleteCustomCategory: (categoryId: string) => void;
   addRule: (rule: Omit<CategorizationRule, 'id' | 'hitCount' | 'createdAt' | 'updatedAt'>) => void;
   toggleRule: (ruleId: string) => void;
   deleteRule: (ruleId: string) => void;
 
   // Budgets & Anomalies
   addBudget: (budget: Omit<Budget, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  updateBudget: (
+    budgetId: string,
+    patch: Partial<
+      Pick<
+        Budget,
+        'name' | 'periodType' | 'categoryId' | 'amountLimit' | 'startDate' | 'endDate' | 'alertThresholds'
+      >
+    >
+  ) => void;
   toggleBudgetAlerts: (budgetId: string) => void;
   deleteBudget: (budgetId: string) => void;
   updateAnomalyConfig: (patch: Partial<AnomalyConfig>) => void;
@@ -335,13 +354,14 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const suppressAutoUploadRef = useRef<boolean>(false);
   const lastUploadedRevRef = useRef<string>('');
 
-  const [isLocked, setIsLocked] = useState<boolean>(() => {
-    const initial = loadState();
-    return Boolean(initial.securitySettings.passcodeEnabled && initial.securitySettings.passcodeHash);
-  });
+  const [isLocked, setIsLocked] = useState<boolean>(() =>
+    Boolean(state.securitySettings.passcodeEnabled && state.securitySettings.passcodeHash)
+  );
   const [activeToast, setActiveToast] = useState<ActiveOneTapToast | null>(null);
   const [cloudBanner, setCloudBanner] = useState<string | null>(null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const dismissCloudBanner = useCallback(() => setCloudBanner(null), []);
+  const dismissStorageWarning = useCallback(() => setStorageWarning(null), []);
 
   // Track real-time OS Dark/Light preference (Web matchMedia + Native Android uiMode)
   const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>(() => {
@@ -395,13 +415,18 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const resolvedTheme: 'light' | 'dark' =
     state.theme === 'system' ? systemTheme : state.theme;
 
-  // Persist to localStorage
+  // Persist to localStorage (surface visible warning instead of silently dropping writes on quota exhaustion)
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       localStorage.setItem(LANG_STORAGE_KEY, state.language);
+      setStorageWarning((prev) => (prev ? null : prev));
     } catch {
-      // Ignore quota issues in restricted environments
+      setStorageWarning(
+        state.language === 'vi'
+          ? 'Bộ nhớ cục bộ gần đầy — không thể lưu thay đổi mới nhất. Hãy xuất sao lưu hoặc xóa bớt ảnh hóa đơn cũ.'
+          : 'Local storage quota reached — latest change could not be persisted. Export a backup or remove large receipt images.'
+      );
     }
   }, [state]);
 
@@ -1040,9 +1065,16 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const target = prev.transactions.find((t) => t.id === transactionId);
         if (!target) return prev;
 
+        const normalizedPatch = {
+          ...patch,
+          ...(typeof patch.amount === 'number'
+            ? { amount: Math.max(1, Math.round(patch.amount)) }
+            : {}),
+        };
+
         const updated: Transaction = {
           ...target,
-          ...patch,
+          ...normalizedPatch,
           updatedAt: now,
         };
 
@@ -1067,7 +1099,22 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
         return {
           ...prev,
-          transactions: prev.transactions.map((t) => (t.id === transactionId ? updated : t)),
+          transactions: prev.transactions.map((t) => {
+            if (t.id === transactionId) return updated;
+            // Keep linked internal transfer leg synchronized on amount & timestamp edits
+            if (target.transferGroupId && t.transferGroupId === target.transferGroupId) {
+              return {
+                ...t,
+                ...(typeof normalizedPatch.amount === 'number'
+                  ? { amount: normalizedPatch.amount }
+                  : {}),
+                ...(normalizedPatch.occurredAt ? { occurredAt: normalizedPatch.occurredAt } : {}),
+                ...(normalizedPatch.note !== undefined ? { note: normalizedPatch.note } : {}),
+                updatedAt: now,
+              };
+            }
+            return t;
+          }),
           rules: nextRules,
         };
       });
@@ -1578,6 +1625,51 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return account;
   }, []);
 
+  const updateAccount = useCallback<MoneyTrackerContextValue['updateAccount']>((accountId, patch) => {
+    const now = new Date().toISOString();
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((a) =>
+        a.id === accountId
+          ? {
+              ...a,
+              ...patch,
+              ...(patch.name !== undefined ? { name: patch.name.trim() || a.name } : {}),
+              ...(typeof patch.openingBalance === 'number'
+                ? { openingBalance: Math.round(patch.openingBalance) }
+                : {}),
+              updatedAt: now,
+            }
+          : a
+      ),
+      auditLogs: appendAudit(prev, 'ACCOUNT_UPDATED', 'account', `Updated account ${accountId}.`, accountId),
+    }));
+  }, []);
+
+  const archiveAccount = useCallback((accountId: string) => {
+    const now = new Date().toISOString();
+    setState((prev) => {
+      const target = prev.accounts.find((a) => a.id === accountId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        accounts: prev.accounts.map((a) =>
+          a.id === accountId ? { ...a, isArchived: true, updatedAt: now } : a
+        ),
+        allowedBankApps: prev.allowedBankApps.map((app) =>
+          app.linkedAccountId === accountId ? { ...app, linkedAccountId: undefined } : app
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'ACCOUNT_ARCHIVED',
+          'account',
+          `Archived account "${target.name}".`,
+          accountId
+        ),
+      };
+    });
+  }, []);
+
   const updateAccountBalanceSource = useCallback((accountId: string, openingBalance: number) => {
     const now = new Date().toISOString();
     setState((prev) => ({
@@ -1610,6 +1702,61 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
       ...prev,
       categories: [...prev.categories, cat],
     }));
+  }, []);
+
+  const updateCustomCategory = useCallback<MoneyTrackerContextValue['updateCustomCategory']>(
+    (categoryId, patch) => {
+      setState((prev) => ({
+        ...prev,
+        categories: prev.categories.map((c) =>
+          c.id === categoryId && !c.isSystem
+            ? {
+                ...c,
+                ...patch,
+                ...(patch.name !== undefined ? { name: patch.name.trim() || c.name } : {}),
+              }
+            : c
+        ),
+      }));
+    },
+    []
+  );
+
+  const deleteCustomCategory = useCallback((categoryId: string) => {
+    const now = new Date().toISOString();
+    setState((prev) => {
+      const target = prev.categories.find((c) => c.id === categoryId);
+      if (!target || target.isSystem) return prev;
+      return {
+        ...prev,
+        categories: prev.categories.filter((c) => c.id !== categoryId && c.parentId !== categoryId),
+        // Safely detach deleted category from existing transactions, budgets, rules, and anomaly exclusions
+        transactions: prev.transactions.map((tx) => {
+          if (tx.categoryId !== categoryId && tx.subcategoryId !== categoryId) return tx;
+          return {
+            ...tx,
+            categoryId: tx.categoryId === categoryId ? undefined : tx.categoryId,
+            subcategoryId: tx.subcategoryId === categoryId ? undefined : tx.subcategoryId,
+            updatedAt: now,
+          };
+        }),
+        budgets: prev.budgets.map((b) =>
+          b.categoryId === categoryId ? { ...b, categoryId: undefined, updatedAt: now } : b
+        ),
+        rules: prev.rules.filter((r) => r.targetCategoryId !== categoryId),
+        anomalyConfig: {
+          ...prev.anomalyConfig,
+          excludedCategoryIds: prev.anomalyConfig.excludedCategoryIds.filter((id) => id !== categoryId),
+        },
+        auditLogs: appendAudit(
+          prev,
+          'CATEGORY_DELETED',
+          'category',
+          `Deleted custom category "${target.name}" and detached references safely.`,
+          categoryId
+        ),
+      };
+    });
   }, []);
 
   const addRule = useCallback<MoneyTrackerContextValue['addRule']>((rule) => {
@@ -1653,6 +1800,25 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setState((prev) => ({
       ...prev,
       budgets: [...prev.budgets, full],
+    }));
+  }, []);
+
+  const updateBudget = useCallback<MoneyTrackerContextValue['updateBudget']>((budgetId, patch) => {
+    const now = new Date().toISOString();
+    setState((prev) => ({
+      ...prev,
+      budgets: prev.budgets.map((b) =>
+        b.id === budgetId
+          ? {
+              ...b,
+              ...patch,
+              ...(typeof patch.amountLimit === 'number'
+                ? { amountLimit: Math.max(1, Math.round(patch.amountLimit)) }
+                : {}),
+              updatedAt: now,
+            }
+          : b
+      ),
     }));
   }, []);
 
@@ -1800,6 +1966,17 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
       const ok = await verifyPasscode(passcode, state.securitySettings.passcodeHash);
       if (ok) {
+        // Transparently upgrade legacy v1 SHA-256 PIN hash to salted PBKDF2-SHA256 on successful unlock
+        if (isLegacyPasscodeHash(state.securitySettings.passcodeHash)) {
+          const upgraded = await hashPasscode(passcode);
+          setState((prev) => ({
+            ...prev,
+            securitySettings: {
+              ...prev.securitySettings,
+              passcodeHash: upgraded,
+            },
+          }));
+        }
         setIsLocked(false);
         recordAudit('VAULT_UNLOCKED', 'security', 'Vault unlocked locally.');
       }
@@ -1908,6 +2085,8 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     toggleAutoCloudSync,
     cloudBanner,
     dismissCloudBanner,
+    storageWarning,
+    dismissStorageWarning,
     restoreFromEncryptedBackup,
     addManualTransaction,
     addInternalTransfer,
@@ -1918,12 +2097,17 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     simulateBankNotification,
     importCsvTransactions,
     addAccount,
+    updateAccount,
+    archiveAccount,
     updateAccountBalanceSource,
     addCustomCategory,
+    updateCustomCategory,
+    deleteCustomCategory,
     addRule,
     toggleRule,
     deleteRule,
     addBudget,
+    updateBudget,
     toggleBudgetAlerts,
     deleteBudget,
     updateAnomalyConfig,
