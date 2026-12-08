@@ -441,7 +441,11 @@ public class MoneyTrackerNativePlugin extends Plugin {
                 }
             } catch (ApiException e) {
                 int statusCode = e.getStatusCode();
-                if (statusCode == 10 || statusCode == 12500) {
+                String apiMsg = e.getMessage() != null ? e.getMessage() : "";
+                if (statusCode == 10
+                        || statusCode == 12500
+                        || apiMsg.contains("UNREGISTERED_ON_API_CONSOLE")
+                        || apiMsg.contains("not registered")) {
                     resolveDriveAuthFailure(
                             call,
                             "UNREGISTERED_ANDROID_OAUTH",

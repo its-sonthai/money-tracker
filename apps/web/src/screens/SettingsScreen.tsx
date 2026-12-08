@@ -8,9 +8,8 @@ import {
   Cloud,
   CloudOff,
   Copy,
+  Crown,
   Download,
-  Eye,
-  EyeOff,
   Globe,
   HardDrive,
   KeyRound,
@@ -77,9 +76,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     toggleAllowedBankApp,
     linkBankAppAccount,
     setTheme,
-    isBalanceHidden,
     formatMoney,
-    togglePrivacyBlur,
+    setTier,
     setPasscode,
     lockVaultNow,
     recordAudit,
@@ -285,6 +283,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
   const rawSyncError = syncMessage || state.cloudSync.lastError || '';
   const isUnregisteredOAuthError =
     rawSyncError === 'UNREGISTERED_ANDROID_OAUTH' ||
+    rawSyncError.includes('UNREGISTERED_ON_API_CONSOLE') ||
     rawSyncError.includes('SHA-1') ||
     rawSyncError.includes('not registered');
   const displaySyncError = isUnregisteredOAuthError
@@ -627,29 +626,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
                 }
               )}
             </div>
-            <button
-              type="button"
-              onClick={togglePrivacyBlur}
-              className="w-full px-3 py-2.5 rounded-2xl text-xs font-semibold surface-subtle flex items-center justify-between cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2">
-                {isBalanceHidden ? (
-                  <EyeOff className="w-3.5 h-3.5 text-emerald-500" />
-                ) : (
-                  <Eye className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                )}
-                <span>{t.privacyBlur}</span>
-              </span>
-              <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                  isBalanceHidden
-                    ? 'bg-emerald-500/15 text-emerald-500'
-                    : 'bg-[var(--bg-surface)] text-[var(--text-tertiary)]'
-                }`}
-              >
-                {isBalanceHidden ? t.on : t.off}
-              </span>
-            </button>
           </div>
         </section>
       </div>
@@ -1030,7 +1006,138 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
         </div>
       </section>
 
-      {/* 5. COLLAPSIBLE ADVANCED & DEVELOPER TOOLS */}
+      {/* 5. FREE & PREMIUM MEMBERSHIP */}
+      <section className="surface-card rounded-3xl p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <span className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+              <Crown className="w-4 h-4" />
+            </span>
+            <h2 className="text-sm font-semibold">{t.freemiumTitle}</h2>
+          </div>
+
+          <div className="inline-flex p-1 rounded-2xl surface-subtle text-xs gap-1">
+            <button
+              type="button"
+              onClick={() => setTier('free')}
+              className={`px-3.5 py-1.5 rounded-xl font-semibold transition-all cursor-pointer ${
+                state.tier === 'free'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              Free
+            </button>
+            <button
+              type="button"
+              onClick={() => setTier('premium')}
+              className={`px-3.5 py-1.5 rounded-xl font-semibold transition-all cursor-pointer ${
+                state.tier === 'premium'
+                  ? 'bg-emerald-500 text-white shadow-xs'
+                  : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              Premium
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          {/* Free Tier Card */}
+          <div
+            onClick={() => setTier('free')}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') setTier('free');
+            }}
+            className={`rounded-2xl p-4 space-y-3 border transition-all cursor-pointer ${
+              state.tier === 'free'
+                ? 'border-emerald-500/50 bg-emerald-500/[0.04]'
+                : 'surface-subtle hover:border-emerald-500/30'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sm">Free</span>
+                {state.tier === 'free' && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500">
+                    {lang === 'vi' ? 'Đang dùng' : 'Current'}
+                  </span>
+                )}
+              </div>
+              <span className="font-bold text-emerald-500 tabular-nums">0 ₫</span>
+            </div>
+            <ul className="space-y-1.5 text-[var(--text-secondary)]">
+              <li className="flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>
+                  {lang === 'vi'
+                    ? 'Ghi thu chi, ngân sách & báo cáo tháng'
+                    : 'Quick Add, budgets & monthly reports'}
+                </span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>
+                  {lang === 'vi'
+                    ? 'Khóa PIN, sao lưu AES-256 & xuất CSV miễn phí'
+                    : 'PIN lock, AES-256 backup & CSV export'}
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          {/* Premium Tier Card */}
+          <div
+            onClick={() => setTier('premium')}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') setTier('premium');
+            }}
+            className={`rounded-2xl p-4 space-y-3 border transition-all cursor-pointer ${
+              state.tier === 'premium'
+                ? 'border-emerald-500 bg-gradient-to-br from-emerald-500/15 via-emerald-500/5 to-transparent'
+                : 'border-emerald-500/25 bg-emerald-500/[0.03] hover:border-emerald-500/45'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sm">Premium</span>
+                {state.tier === 'premium' && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500 text-white">
+                    {lang === 'vi' ? 'Đang dùng' : 'Active'}
+                  </span>
+                )}
+              </div>
+              <span className="font-bold tabular-nums">
+                69,000 ₫<span className="text-[10px] font-normal text-[var(--text-tertiary)]">/{lang === 'vi' ? 'tháng' : 'mo'}</span>
+              </span>
+            </div>
+            <ul className="space-y-1.5 text-[var(--text-secondary)]">
+              <li className="flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>
+                  {lang === 'vi'
+                    ? 'Không giới hạn ví, quy tắc thông minh & cảnh báo bất thường'
+                    : 'Unlimited wallets, smart rules & anomaly alerts'}
+                </span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>
+                  {lang === 'vi'
+                    ? 'Xuất báo cáo PDF & đồng bộ đa thiết bị tự động'
+                    : 'PDF reports & automatic cross-device sync'}
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. COLLAPSIBLE ADVANCED & DEVELOPER TOOLS */}
       <section className="surface-card rounded-3xl overflow-hidden">
         <button
           type="button"

@@ -2,8 +2,6 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   BarChart3,
   Cloud,
-  Eye,
-  EyeOff,
   Globe,
   Home,
   ListOrdered,
@@ -74,8 +72,6 @@ const MoneyTrackerShell: React.FC = () => {
     dismissCloudBanner,
     resolvedTheme,
     toggleTheme,
-    isBalanceHidden,
-    togglePrivacyBlur,
     lockVaultNow,
   } = useMoneyTracker();
 
@@ -232,19 +228,6 @@ const MoneyTrackerShell: React.FC = () => {
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={togglePrivacyBlur}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-          >
-            {isBalanceHidden ? (
-              <EyeOff className="w-4 h-4 text-emerald-500" />
-            ) : (
-              <Eye className="w-4 h-4 text-emerald-500" />
-            )}
-            <span>{t.privacyBlur}</span>
-          </button>
-
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -294,17 +277,6 @@ const MoneyTrackerShell: React.FC = () => {
             <span className="text-sm font-bold tracking-tight truncate">{t.appName}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={togglePrivacyBlur}
-              title={t.privacyBlur}
-              aria-label={t.privacyBlur}
-              className={`p-2 rounded-xl surface-subtle cursor-pointer transition-colors ${
-                isBalanceHidden ? 'text-emerald-500' : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              {isBalanceHidden ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
             <button
               type="button"
               onClick={toggleTheme}
