@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   BarChart3,
   BellRing,
@@ -15,20 +15,48 @@ import {
 } from 'lucide-react';
 import type { Transaction } from '@money-tracker/core';
 import { MoneyTrackerProvider, useMoneyTracker } from './store/useMoneyTracker.tsx';
-import { HomeScreen } from './screens/HomeScreen.tsx';
-import { TransactionsScreen } from './screens/TransactionsScreen.tsx';
-import { BudgetsScreen } from './screens/BudgetsScreen.tsx';
-import { ReportsScreen } from './screens/ReportsScreen.tsx';
-import { SettingsScreen } from './screens/SettingsScreen.tsx';
-import { QuickAddModal } from './components/QuickAddModal.tsx';
-import { BankSimulatorModal } from './components/BankSimulatorModal.tsx';
-import { CsvImportModal } from './components/CsvImportModal.tsx';
-import { TransactionDetailDrawer } from './components/TransactionDetailDrawer.tsx';
-import { OneTapNotificationToast } from './components/OneTapNotificationToast.tsx';
-import { VaultLockScreen } from './components/VaultLockScreen.tsx';
 import { AuthWelcomeScreen } from './components/AuthWelcomeScreen.tsx';
+import { VaultLockScreen } from './components/VaultLockScreen.tsx';
+import { OneTapNotificationToast } from './components/OneTapNotificationToast.tsx';
+
+// Lazy-loaded screens & modals so initial startup (Welcome/Auth) does not parse Recharts or heavy views into WebView RAM
+const HomeScreen = lazy(() =>
+  import('./screens/HomeScreen.tsx').then((m) => ({ default: m.HomeScreen }))
+);
+const TransactionsScreen = lazy(() =>
+  import('./screens/TransactionsScreen.tsx').then((m) => ({ default: m.TransactionsScreen }))
+);
+const BudgetsScreen = lazy(() =>
+  import('./screens/BudgetsScreen.tsx').then((m) => ({ default: m.BudgetsScreen }))
+);
+const ReportsScreen = lazy(() =>
+  import('./screens/ReportsScreen.tsx').then((m) => ({ default: m.ReportsScreen }))
+);
+const SettingsScreen = lazy(() =>
+  import('./screens/SettingsScreen.tsx').then((m) => ({ default: m.SettingsScreen }))
+);
+const QuickAddModal = lazy(() =>
+  import('./components/QuickAddModal.tsx').then((m) => ({ default: m.QuickAddModal }))
+);
+const BankSimulatorModal = lazy(() =>
+  import('./components/BankSimulatorModal.tsx').then((m) => ({ default: m.BankSimulatorModal }))
+);
+const CsvImportModal = lazy(() =>
+  import('./components/CsvImportModal.tsx').then((m) => ({ default: m.CsvImportModal }))
+);
+const TransactionDetailDrawer = lazy(() =>
+  import('./components/TransactionDetailDrawer.tsx').then((m) => ({
+    default: m.TransactionDetailDrawer,
+  }))
+);
 
 type NavTab = 'home' | 'transactions' | 'budgets' | 'reports' | 'settings';
+
+const ScreenFallback: React.FC = () => (
+  <div className="py-20 flex items-center justify-center">
+    <div className="w-6 h-6 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
+  </div>
+);
 
 const MoneyTrackerShell: React.FC = () => {
   const {
@@ -169,7 +197,6 @@ const MoneyTrackerShell: React.FC = () => {
           </nav>
         </div>
 
-        {/* Bottom Utility Controls + Mini Profile */}
         <div className="space-y-2.5 pt-4 border-t border-[var(--border-hairline)]">
           {state.user && (
             <button
@@ -247,7 +274,6 @@ const MoneyTrackerShell: React.FC = () => {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Mobile Top Bar (safe-area friendly) */}
         <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-emerald-500 text-white flex items-center justify-center shrink-0">
@@ -304,26 +330,28 @@ const MoneyTrackerShell: React.FC = () => {
         </header>
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-28 lg:pb-10">
-          {activeTab === 'home' && (
-            <HomeScreen
-              onNavigate={setActiveTab}
-              onSelectTransaction={setSelectedTx}
-              onOpenSimulator={() => setSimulatorOpen(true)}
-              onOpenQuickAdd={() => setQuickAddOpen(true)}
-            />
-          )}
-          {activeTab === 'transactions' && (
-            <TransactionsScreen
-              onSelectTransaction={setSelectedTx}
-              onOpenCsvImport={() => setCsvOpen(true)}
-              onOpenQuickAdd={() => setQuickAddOpen(true)}
-            />
-          )}
-          {activeTab === 'budgets' && <BudgetsScreen />}
-          {activeTab === 'reports' && <ReportsScreen />}
-          {activeTab === 'settings' && (
-            <SettingsScreen onOpenSimulator={() => setSimulatorOpen(true)} />
-          )}
+          <Suspense fallback={<ScreenFallback />}>
+            {activeTab === 'home' && (
+              <HomeScreen
+                onNavigate={setActiveTab}
+                onSelectTransaction={setSelectedTx}
+                onOpenSimulator={() => setSimulatorOpen(true)}
+                onOpenQuickAdd={() => setQuickAddOpen(true)}
+              />
+            )}
+            {activeTab === 'transactions' && (
+              <TransactionsScreen
+                onSelectTransaction={setSelectedTx}
+                onOpenCsvImport={() => setCsvOpen(true)}
+                onOpenQuickAdd={() => setQuickAddOpen(true)}
+              />
+            )}
+            {activeTab === 'budgets' && <BudgetsScreen />}
+            {activeTab === 'reports' && <ReportsScreen />}
+            {activeTab === 'settings' && (
+              <SettingsScreen onOpenSimulator={() => setSimulatorOpen(true)} />
+            )}
+          </Suspense>
         </main>
       </div>
 
@@ -396,11 +424,17 @@ const MoneyTrackerShell: React.FC = () => {
         </div>
       </nav>
 
-      {/* Modals & Drawers */}
-      <QuickAddModal open={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
-      <BankSimulatorModal open={simulatorOpen} onClose={() => setSimulatorOpen(false)} />
-      <CsvImportModal open={csvOpen} onClose={() => setCsvOpen(false)} />
-      <TransactionDetailDrawer transaction={selectedTx} onClose={() => setSelectedTx(null)} />
+      {/* Lazy-loaded Modals & Drawers */}
+      <Suspense fallback={null}>
+        {quickAddOpen && <QuickAddModal open={quickAddOpen} onClose={() => setQuickAddOpen(false)} />}
+        {simulatorOpen && (
+          <BankSimulatorModal open={simulatorOpen} onClose={() => setSimulatorOpen(false)} />
+        )}
+        {csvOpen && <CsvImportModal open={csvOpen} onClose={() => setCsvOpen(false)} />}
+        {selectedTx && (
+          <TransactionDetailDrawer transaction={selectedTx} onClose={() => setSelectedTx(null)} />
+        )}
+      </Suspense>
     </div>
   );
 };
