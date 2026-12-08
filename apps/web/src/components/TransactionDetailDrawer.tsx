@@ -10,7 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  formatVND,
   type Transaction,
   type TransactionKind,
 } from '@money-tracker/core';
@@ -27,8 +26,17 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
   transaction,
   onClose,
 }) => {
-  const { state, t, lang, catLabel, updateTransaction, attachReceipt, deleteTransaction } =
-    useMoneyTracker();
+  const {
+    state,
+    t,
+    lang,
+    catLabel,
+    updateTransaction,
+    attachReceipt,
+    deleteTransaction,
+    isBalanceHidden,
+    formatMoney,
+  } = useMoneyTracker();
 
   const [merchant, setMerchant] = useState('');
   const [kind, setKind] = useState<TransactionKind>('expense');
@@ -158,8 +166,9 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
                   liveTx.direction === 'inflow' ? 'text-emerald-500' : 'text-[var(--text-primary)]'
                 }`}
               >
-                {liveTx.direction === 'inflow' ? '+' : '-'}
-                {formatVND(liveTx.amount)}
+                {isBalanceHidden
+                  ? formatMoney(liveTx.amount)
+                  : `${liveTx.direction === 'inflow' ? '+' : '-'}${formatMoney(liveTx.amount)}`}
               </div>
             </div>
             <span

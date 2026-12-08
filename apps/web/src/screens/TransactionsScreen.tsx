@@ -13,7 +13,6 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
-  formatVND,
   groupTransactionsForDisplay,
   ONE_TAP_QUICK_CATEGORY_IDS,
   type Transaction,
@@ -34,17 +33,22 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   onOpenCsvImport,
   onOpenQuickAdd,
 }) => {
-  const { state, t, lang, catLabel, pendingTransactions, confirmTransactionCategory } =
-    useMoneyTracker();
+  const {
+    state,
+    t,
+    lang,
+    catLabel,
+    pendingTransactions,
+    confirmTransactionCategory,
+    isBalanceHidden,
+    formatMoney,
+  } = useMoneyTracker();
   const [subTab, setSubTab] = useState<'all' | 'pending' | 'transfers'>('all');
   const [groupedMode, setGroupedMode] = useState(true);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
   const [accountFilter, setAccountFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
-
-  const blur = state.securitySettings.privacyBlurBalances;
-  const blurCls = blur ? 'privacy-blur' : '';
 
   const allActive = useMemo(
     () => state.transactions.filter((tx) => !tx.deletedAt),
@@ -152,10 +156,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 : tx.direction === 'inflow'
                   ? 'text-emerald-500'
                   : 'text-[var(--text-primary)]'
-            } ${blurCls}`}
+            }`}
           >
-            {tx.direction === 'inflow' ? '+' : '-'}
-            {formatVND(tx.amount)}
+            {isBalanceHidden
+              ? formatMoney(tx.amount)
+              : `${tx.direction === 'inflow' ? '+' : '-'}${formatMoney(tx.amount)}`}
           </div>
         </div>
 
@@ -210,13 +215,8 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-            {t.ledgerSub}
-          </p>
-          <h1 className="text-2xl font-bold tracking-tight mt-0.5">{t.transactionsTitle}</h1>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t.transactionsTitle}</h1>
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
@@ -419,8 +419,10 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                         </div>
                       </div>
                     </div>
-                    <div className={`text-sm font-bold tabular-nums shrink-0 ${blurCls}`}>
-                      -{formatVND(item.totalAmount)}
+                    <div className="text-sm font-bold tabular-nums shrink-0">
+                      {isBalanceHidden
+                        ? formatMoney(item.totalAmount)
+                        : `-${formatMoney(item.totalAmount)}`}
                     </div>
                   </button>
 

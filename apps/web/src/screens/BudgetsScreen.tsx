@@ -13,7 +13,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  formatVND,
   isWithinQuietHours,
   type BudgetPeriodType,
 } from '@money-tracker/core';
@@ -34,6 +33,8 @@ export const BudgetsScreen: React.FC = () => {
     updateAnomalyConfig,
     dismissAnomaly,
     restoreDismissedAnomalies,
+    isBalanceHidden,
+    formatMoney,
   } = useMoneyTracker();
 
   const [showAddBudget, setShowAddBudget] = useState(false);
@@ -54,8 +55,6 @@ export const BudgetsScreen: React.FC = () => {
   });
   const [bThresholds, setBThresholds] = useState('50, 80, 100');
 
-  const blur = state.securitySettings.privacyBlurBalances;
-  const blurCls = blur ? 'privacy-blur' : '';
   const expenseCategories = state.categories.filter((c) => !c.parentId && c.appliesTo === 'expense');
   const quietNow = isWithinQuietHours(state.anomalyConfig);
 
@@ -108,13 +107,8 @@ export const BudgetsScreen: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-            {t.budgetsSub}
-          </p>
-          <h1 className="text-2xl font-bold tracking-tight mt-0.5">{t.budgetsTitle}</h1>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t.budgetsTitle}</h1>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -389,11 +383,11 @@ export const BudgetsScreen: React.FC = () => {
                   <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] tabular-nums">
                     <div className="rounded-xl bg-[var(--bg-surface)] px-2.5 py-1.5">
                       <span className="text-[var(--text-tertiary)] block">{t.observed}</span>
-                      <strong className={blurCls}>{formatVND(alert.observedAmount)}</strong>
+                      <strong>{formatMoney(alert.observedAmount)}</strong>
                     </div>
                     <div className="rounded-xl bg-[var(--bg-surface)] px-2.5 py-1.5">
                       <span className="text-[var(--text-tertiary)] block">{t.baselineCap}</span>
-                      <strong className={blurCls}>{formatVND(alert.baselineAmount)}</strong>
+                      <strong>{formatMoney(alert.baselineAmount)}</strong>
                     </div>
                   </div>
                 </div>
@@ -451,10 +445,10 @@ export const BudgetsScreen: React.FC = () => {
                         {periodLabels[ev.budget.periodType]}
                       </span>
                     </div>
-                    <p className={`text-xs text-[var(--text-tertiary)] mt-1 tabular-nums ${blurCls}`}>
+                    <p className="text-xs text-[var(--text-tertiary)] mt-1 tabular-nums">
                       {ev.remaining >= 0
-                        ? `${formatVND(ev.remaining)} ${t.remaining}`
-                        : `${t.exceededBy} ${formatVND(Math.abs(ev.remaining))}`}
+                        ? `${formatMoney(ev.remaining)} ${t.remaining}`
+                        : `${t.exceededBy} ${formatMoney(Math.abs(ev.remaining))}`}
                     </p>
                   </div>
 
@@ -486,9 +480,10 @@ export const BudgetsScreen: React.FC = () => {
 
                 <div>
                   <div className="flex items-baseline justify-between mb-1.5 tabular-nums">
-                    <span className={`text-lg font-bold ${blurCls}`}>{formatVND(ev.spent)}</span>
-                    <span className={`text-xs text-[var(--text-secondary)] ${blurCls}`}>
-                      {t.ofWord} {formatVND(ev.budget.amountLimit)} ({ev.percentUsed}%)
+                    <span className="text-lg font-bold">{formatMoney(ev.spent)}</span>
+                    <span className="text-xs text-[var(--text-secondary)]">
+                      {t.ofWord} {formatMoney(ev.budget.amountLimit)} (
+                      {isBalanceHidden ? '***' : `${ev.percentUsed}%`})
                     </span>
                   </div>
                   <div className="h-2.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
@@ -500,8 +495,8 @@ export const BudgetsScreen: React.FC = () => {
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] pt-2 border-t border-[var(--border-hairline)]">
-                  <span className={`text-[var(--text-secondary)] tabular-nums ${blurCls}`}>
-                    {t.estEndOfPeriod}: <strong>{formatVND(ev.projectedEndOfPeriod)}</strong>
+                  <span className="text-[var(--text-secondary)] tabular-nums">
+                    {t.estEndOfPeriod}: <strong>{formatMoney(ev.projectedEndOfPeriod)}</strong>
                   </span>
                   <div className="flex items-center gap-1">
                     {ev.budget.alertThresholds.map((th) => {

@@ -18,6 +18,7 @@ import {
   detectSpendingAnomalies,
   evaluateAllBudgets,
   extractCloudSnapshot,
+  formatVND,
   generateId,
   generateMonthlyReport,
   hashPasscode,
@@ -237,6 +238,11 @@ interface MoneyTrackerContextValue {
   resolvedTheme: 'light' | 'dark';
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
+  isBalanceHidden: boolean;
+  formatMoney: (
+    amount: number,
+    opts?: { compact?: boolean; signed?: boolean; maskStyle?: 'hero' | 'standard' | 'short' }
+  ) => string;
   togglePrivacyBlur: () => void;
   setTier: (tier: SubscriptionTier) => void;
   setPasscode: (passcode: string | null) => Promise<void>;
@@ -1729,6 +1735,23 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     });
   }, [systemTheme]);
 
+  const isBalanceHidden = state.securitySettings.privacyBlurBalances;
+
+  const formatMoney = useCallback(
+    (
+      amount: number,
+      opts?: { compact?: boolean; signed?: boolean; maskStyle?: 'hero' | 'standard' | 'short' }
+    ): string => {
+      if (isBalanceHidden) {
+        if (opts?.maskStyle === 'hero') return '******** ₫';
+        if (opts?.maskStyle === 'short') return '***';
+        return '****** ₫';
+      }
+      return formatVND(amount, { compact: opts?.compact, signed: opts?.signed });
+    },
+    [isBalanceHidden]
+  );
+
   const togglePrivacyBlur = useCallback(() => {
     setState((prev) => ({
       ...prev,
@@ -1912,6 +1935,8 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     resolvedTheme,
     setTheme,
     toggleTheme,
+    isBalanceHidden,
+    formatMoney,
     togglePrivacyBlur,
     setTier,
     setPasscode,

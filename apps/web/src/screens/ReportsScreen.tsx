@@ -21,7 +21,6 @@ import {
 import {
   buildPrintableMonthlyReportHtml,
   exportTransactionsToCsv,
-  formatVND,
   toMonthKey,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
@@ -39,15 +38,22 @@ function getRecentMonthKeys(count: number): string[] {
 }
 
 export const ReportsScreen: React.FC = () => {
-  const { state, t, lang, catLabel, getReportForMonth, updateNotificationSettings, recordAudit } =
-    useMoneyTracker();
+  const {
+    state,
+    t,
+    lang,
+    catLabel,
+    getReportForMonth,
+    updateNotificationSettings,
+    recordAudit,
+    isBalanceHidden,
+    formatMoney,
+  } = useMoneyTracker();
   const monthOptions = useMemo(() => getRecentMonthKeys(4), []);
   const [selectedMonth, setSelectedMonth] = useState(monthOptions[0]);
   const [trendMode, setTrendMode] = useState<'daily' | 'weekly'>('daily');
 
   const report = useMemo(() => getReportForMonth(selectedMonth), [getReportForMonth, selectedMonth]);
-  const blur = state.securitySettings.privacyBlurBalances;
-  const blurCls = blur ? 'privacy-blur' : '';
   const monthLabel = formatLocalizedMonth(selectedMonth, lang);
 
   const handleExportCsv = () => {
@@ -93,13 +99,8 @@ export const ReportsScreen: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header & Export Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-            {t.reportsSub}
-          </p>
-          <h1 className="text-2xl font-bold tracking-tight mt-0.5">{t.reportsTitle}</h1>
-        </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t.reportsTitle}</h1>
 
         <div className="flex items-center gap-2 flex-wrap">
           <div className="inline-flex items-center gap-1.5">
@@ -136,26 +137,44 @@ export const ReportsScreen: React.FC = () => {
       {/* 6 Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
         {[
-          { label: t.openingBalance, value: formatVND(report.openingBalance, { compact: true }), tone: '' },
-          { label: t.totalIncome, value: formatVND(report.totalIncome, { compact: true }), tone: 'text-emerald-500' },
-          { label: t.totalExpenses, value: formatVND(report.totalExpenses, { compact: true }), tone: 'text-rose-500' },
+          {
+            label: t.openingBalance,
+            value: formatMoney(report.openingBalance, { compact: true, maskStyle: 'short' }),
+            tone: '',
+          },
+          {
+            label: t.totalIncome,
+            value: formatMoney(report.totalIncome, { compact: true, maskStyle: 'short' }),
+            tone: 'text-emerald-500',
+          },
+          {
+            label: t.totalExpenses,
+            value: formatMoney(report.totalExpenses, { compact: true, maskStyle: 'short' }),
+            tone: 'text-rose-500',
+          },
           {
             label: t.netCashFlow,
-            value: formatVND(report.netCashFlow, { compact: true, signed: true }),
+            value: formatMoney(report.netCashFlow, {
+              compact: true,
+              signed: true,
+              maskStyle: 'short',
+            }),
             tone: report.netCashFlow >= 0 ? 'text-emerald-500' : 'text-rose-500',
           },
-          { label: t.closingBalance, value: formatVND(report.closingBalance, { compact: true }), tone: '' },
+          {
+            label: t.closingBalance,
+            value: formatMoney(report.closingBalance, { compact: true, maskStyle: 'short' }),
+            tone: '',
+          },
           {
             label: t.savingsRate,
-            value: `${report.savingsRate}%`,
+            value: isBalanceHidden ? '***' : `${report.savingsRate}%`,
             tone: report.savingsRate >= 20 ? 'text-emerald-500' : '',
           },
         ].map((kpi) => (
           <div key={kpi.label} className="surface-card rounded-2xl p-4">
             <div className="text-[11px] text-[var(--text-tertiary)] font-medium">{kpi.label}</div>
-            <div className={`text-lg font-bold tabular-nums mt-1 ${kpi.tone} ${blurCls}`}>
-              {kpi.value}
-            </div>
+            <div className={`text-lg font-bold tabular-nums mt-1 ${kpi.tone}`}>{kpi.value}</div>
           </div>
         ))}
       </div>
@@ -217,12 +236,16 @@ export const ReportsScreen: React.FC = () => {
                       axisLine={false}
                       tickLine={false}
                       tickFormatter={(v: number) =>
-                        v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1_000)}k`
+                        isBalanceHidden
+                          ? '***'
+                          : v >= 1_000_000
+                            ? `${(v / 1_000_000).toFixed(1)}M`
+                            : `${Math.round(v / 1_000)}k`
                       }
                       tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
                     />
                     <Tooltip
-                      formatter={(v: number) => formatVND(v)}
+                      formatter={(v: number) => formatMoney(v)}
                       contentStyle={{
                         backgroundColor: 'var(--bg-surface)',
                         border: '1px solid var(--border-hairline)',
@@ -251,12 +274,16 @@ export const ReportsScreen: React.FC = () => {
                       axisLine={false}
                       tickLine={false}
                       tickFormatter={(v: number) =>
-                        v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1_000)}k`
+                        isBalanceHidden
+                          ? '***'
+                          : v >= 1_000_000
+                            ? `${(v / 1_000_000).toFixed(1)}M`
+                            : `${Math.round(v / 1_000)}k`
                       }
                       tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
                     />
                     <Tooltip
-                      formatter={(v: number) => formatVND(v)}
+                      formatter={(v: number) => formatMoney(v)}
                       contentStyle={{
                         backgroundColor: 'var(--bg-surface)',
                         border: '1px solid var(--border-hairline)',
@@ -283,8 +310,8 @@ export const ReportsScreen: React.FC = () => {
                   <span className="text-xs font-semibold tabular-nums">
                     {report.highestSpendingDay.day}
                   </span>
-                  <span className={`text-sm font-bold text-rose-500 tabular-nums ${blurCls}`}>
-                    {formatVND(report.highestSpendingDay.amount)}
+                  <span className="text-sm font-bold text-rose-500 tabular-nums">
+                    {formatMoney(report.highestSpendingDay.amount)}
                   </span>
                 </div>
               ) : (
@@ -302,8 +329,8 @@ export const ReportsScreen: React.FC = () => {
                     )}{' '}
                     ({report.mostExpensiveCategory.percentage}%)
                   </span>
-                  <span className={`text-sm font-bold tabular-nums shrink-0 ${blurCls}`}>
-                    {formatVND(report.mostExpensiveCategory.amount)}
+                  <span className="text-sm font-bold tabular-nums shrink-0">
+                    {formatMoney(report.mostExpensiveCategory.amount)}
                   </span>
                 </div>
               ) : (
@@ -365,8 +392,8 @@ export const ReportsScreen: React.FC = () => {
                         />
                         <span>{localizedCatName(row.categoryId, row.categoryName)}</span>
                       </td>
-                      <td className={`py-2.5 text-right font-semibold tabular-nums ${blurCls}`}>
-                        {formatVND(row.amount)}
+                      <td className="py-2.5 text-right font-semibold tabular-nums">
+                        {formatMoney(row.amount)}
                       </td>
                       <td className="py-2.5 text-right tabular-nums text-[var(--text-secondary)]">
                         {row.percentage}%
@@ -413,8 +440,10 @@ export const ReportsScreen: React.FC = () => {
                         {localizedCatName(item.categoryId, item.categoryName)}
                       </span>
                     </div>
-                    <span className={`font-semibold text-emerald-500 tabular-nums ${blurCls}`}>
-                      +{formatVND(item.amount)} ({item.percentage}%)
+                    <span className="font-semibold text-emerald-500 tabular-nums">
+                      {isBalanceHidden
+                        ? formatMoney(item.amount)
+                        : `+${formatMoney(item.amount)} (${item.percentage}%)`}
                     </span>
                   </div>
                 ))}
@@ -442,8 +471,8 @@ export const ReportsScreen: React.FC = () => {
                         {rec.occurrences} {t.cyclesDetected}
                       </div>
                     </div>
-                    <div className={`font-semibold tabular-nums ${blurCls}`}>
-                      ~{formatVND(rec.averageAmount)}
+                    <div className="font-semibold tabular-nums">
+                      {isBalanceHidden ? formatMoney(rec.averageAmount) : `~${formatMoney(rec.averageAmount)}`}
                     </div>
                   </div>
                 ))}

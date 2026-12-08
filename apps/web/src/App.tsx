@@ -1,8 +1,9 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   BarChart3,
-  BellRing,
   Cloud,
+  Eye,
+  EyeOff,
   Globe,
   Home,
   ListOrdered,
@@ -73,6 +74,8 @@ const MoneyTrackerShell: React.FC = () => {
     dismissCloudBanner,
     resolvedTheme,
     toggleTheme,
+    isBalanceHidden,
+    togglePrivacyBlur,
     lockVaultNow,
   } = useMoneyTracker();
 
@@ -231,11 +234,15 @@ const MoneyTrackerShell: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setSimulatorOpen(true)}
+            onClick={togglePrivacyBlur}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
           >
-            <BellRing className="w-4 h-4 text-emerald-500" />
-            <span>{t.simulateAlert}</span>
+            {isBalanceHidden ? (
+              <EyeOff className="w-4 h-4 text-emerald-500" />
+            ) : (
+              <Eye className="w-4 h-4 text-emerald-500" />
+            )}
+            <span>{t.privacyBlur}</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -289,19 +296,14 @@ const MoneyTrackerShell: React.FC = () => {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setLanguage(lang === 'vi' ? 'en' : 'vi')}
-              className="px-2 py-1.5 rounded-xl surface-subtle text-[11px] font-bold text-[var(--text-primary)] cursor-pointer"
-              title={t.chooseLanguage}
+              onClick={togglePrivacyBlur}
+              title={t.privacyBlur}
+              aria-label={t.privacyBlur}
+              className={`p-2 rounded-xl surface-subtle cursor-pointer transition-colors ${
+                isBalanceHidden ? 'text-emerald-500' : 'text-[var(--text-secondary)]'
+              }`}
             >
-              {lang.toUpperCase()}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSimulatorOpen(true)}
-              title={t.simulateAlert}
-              className="p-2 rounded-xl surface-subtle text-emerald-500 cursor-pointer"
-            >
-              <BellRing className="w-4 h-4" />
+              {isBalanceHidden ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
             <button
               type="button"
@@ -310,6 +312,14 @@ const MoneyTrackerShell: React.FC = () => {
               className="p-2 rounded-xl surface-subtle text-[var(--text-secondary)] cursor-pointer"
             >
               {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLanguage(lang === 'vi' ? 'en' : 'vi')}
+              className="px-2 py-1.5 rounded-xl surface-subtle text-[11px] font-bold text-[var(--text-primary)] cursor-pointer"
+              title={t.chooseLanguage}
+            >
+              {lang.toUpperCase()}
             </button>
             {state.user && (
               <button
