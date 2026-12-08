@@ -33,10 +33,17 @@ export interface NativeGoogleSignInResponse {
 export interface NativeGoogleDriveAuthResponse {
   granted: boolean;
   accessToken?: string;
+  errorCode?: 'UNREGISTERED_ANDROID_OAUTH' | 'CANCELLED' | 'OAUTH_ERROR';
   error?: string;
 }
 
+export interface NativeAppSigningInfo {
+  packageName: string;
+  sha1: string;
+}
+
 interface MoneyTrackerNativePlugin {
+  getAppSigningInfo(): Promise<NativeAppSigningInfo>;
   getSystemTheme(): Promise<{ theme: 'light' | 'dark' }>;
   setSystemBarTheme(options: { theme: 'light' | 'dark'; followSystem?: boolean }): Promise<void>;
   getPermissionStatus(): Promise<{
@@ -141,6 +148,15 @@ export async function fireNativeAndroidOneTapNotification(params: {
     return res.posted;
   } catch {
     return false;
+  }
+}
+
+export async function getAndroidAppSigningInfo(): Promise<NativeAppSigningInfo | null> {
+  if (!isNativeAndroidApp()) return null;
+  try {
+    return await MoneyTrackerNative.getAppSigningInfo();
+  } catch {
+    return null;
   }
 }
 

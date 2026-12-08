@@ -134,6 +134,9 @@ export async function authorizeGoogleDriveAccess(
       if (res.granted && res.accessToken) {
         return { ok: true, accessToken: res.accessToken };
       }
+      if (res.errorCode === 'UNREGISTERED_ANDROID_OAUTH') {
+        return { ok: false, error: 'UNREGISTERED_ANDROID_OAUTH' };
+      }
       return { ok: false, error: res.error || 'Google Drive permission was not granted.' };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };

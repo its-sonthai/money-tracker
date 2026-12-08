@@ -2,8 +2,10 @@ package com.moneytracker.app;
 
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.WindowInsetsController;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -13,6 +15,7 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private boolean followSystemTheme = true;
+    private boolean lastAppliedIsLight = true;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -20,7 +23,8 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
 
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        applySystemBars(isDeviceLightMode(getResources().getConfiguration()));
+        lastAppliedIsLight = isDeviceLightMode(getResources().getConfiguration());
+        applySystemBars(lastAppliedIsLight);
 
         View rootView = findViewById(android.R.id.content);
         if (rootView != null) {
@@ -34,9 +38,27 @@ public class MainActivity extends BridgeActivity {
             ViewCompat.requestApplyInsets(rootView);
             rootView.post(() -> {
                 if (followSystemTheme) {
-                    applySystemBars(isDeviceLightMode(getResources().getConfiguration()));
+                    lastAppliedIsLight = isDeviceLightMode(getResources().getConfiguration());
                 }
+                applySystemBars(lastAppliedIsLight);
             });
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (followSystemTheme) {
+            lastAppliedIsLight = isDeviceLightMode(getResources().getConfiguration());
+        }
+        applySystemBars(lastAppliedIsLight);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applySystemBars(lastAppliedIsLight);
         }
     }
 
@@ -46,6 +68,7 @@ public class MainActivity extends BridgeActivity {
         boolean isLight = isDeviceLightMode(newConfig);
         MoneyTrackerEventBus.emitSystemThemeChanged(isLight ? "light" : "dark");
         if (followSystemTheme) {
+            lastAppliedIsLight = isLight;
             applySystemBars(isLight);
         }
     }
@@ -57,6 +80,7 @@ public class MainActivity extends BridgeActivity {
 
     public void setSystemBarAppearance(boolean isLight, boolean followSystem) {
         this.followSystemTheme = followSystem;
+        this.lastAppliedIsLight = isLight;
         applySystemBars(isLight);
     }
 
@@ -66,19 +90,34 @@ public class MainActivity extends BridgeActivity {
 
         getWindow().setStatusBarColor(bgColor);
         getWindow().setNavigationBarColor(bgColor);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            getWindow().setStatusBarContrastEnforced(false);
+            getWindow().setNavigationBarContrastEnforced(false);
+        }
 
         View rootView = findViewById(android.R.id.content);
         if (rootView != null) {
             rootView.setBackgroundColor(bgColor);
         }
+        View decorView = getWindow().getDecorView();
+        decorView.setBackgroundColor(bgColor);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
                 getWindow(),
-                getWindow().getDecorView()
+                decorView
         );
         if (controller != null) {
             controller.setAppearanceLightStatusBars(isLight);
             controller.setAppearanceLightNavigationBars(isLight);
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController insetsController = getWindow().getInsetsController();
+            if (insetsController != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                insetsController.setSystemBarsAppearance(isLight ? mask : 0, mask);
+            }
         }
     }
 }

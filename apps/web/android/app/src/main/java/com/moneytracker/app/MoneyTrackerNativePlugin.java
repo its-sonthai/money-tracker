@@ -8,11 +8,15 @@ import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.View;
 import androidx.activity.result.ActivityResult;
@@ -49,9 +53,11 @@ import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.common.api.Scope;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+import java.security.MessageDigest;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.json.JSONException;
 
@@ -70,6 +76,7 @@ public class MoneyTrackerNativePlugin extends Plugin {
 
     private ActivityResultLauncher<IntentSenderRequest> driveAuthLauncher;
     private PluginCall pendingDriveAuthCall;
+    private long driveConsentLaunchedAtMs = 0L;
 
     @Override
     public void load() {
@@ -104,6 +111,17 @@ public class MoneyTrackerNativePlugin extends Plugin {
         MoneyTrackerEventBus.setListener(null);
         pendingDriveAuthCall = null;
         super.handleOnDestroy();
+    }
+
+    @PluginMethod
+    public void getAppSigningInfo(PluginCall call) {
+        Context ctx = getContext();
+        String pkg = ctx.getPackageName();
+        String sha1 = computeSigningSha1(ctx, pkg);
+        JSObject ret = new JSObject();
+        ret.put("packageName", pkg);
+        ret.put("sha1", sha1);
+        call.resolve(ret);
     }
 
     @PluginMethod
@@ -339,7 +357,7 @@ public class MoneyTrackerNativePlugin extends Plugin {
     public void authorizeGoogleDrive(PluginCall call) {
         Activity activity = getActivity();
         if (activity == null) {
-            resolveDriveAuthFailure(call, "Activity unavailable");
+            resolveDriveAuthFailure(call, "OAUTH_ERROR", "Activity unavailable");
             return;
         }
 
@@ -358,6 +376,7 @@ public class MoneyTrackerNativePlugin extends Plugin {
                         PendingIntent pendingIntent = authResult.getPendingIntent();
                         if (pendingIntent != null && driveAuthLauncher != null) {
                             pendingDriveAuthCall = call;
+                            driveConsentLaunchedAtMs = SystemClock.elapsedRealtime();
                             try {
                                 IntentSenderRequest senderReq = new IntentSenderRequest.Builder(
                                         pendingIntent.getIntentSender()
@@ -367,11 +386,12 @@ public class MoneyTrackerNativePlugin extends Plugin {
                                 pendingDriveAuthCall = null;
                                 resolveDriveAuthFailure(
                                         call,
+                                        "OAUTH_ERROR",
                                         "Could not launch Google Drive consent dialog: " + e.getMessage()
                                 );
                             }
                         } else {
-                            resolveDriveAuthFailure(call, "Google Drive consent intent unavailable.");
+                            resolveDriveAuthFailure(call, "OAUTH_ERROR", "Google Drive consent intent unavailable.");
                         }
                     } else {
                         String token = authResult.getAccessToken();
@@ -381,14 +401,17 @@ public class MoneyTrackerNativePlugin extends Plugin {
                             ret.put("accessToken", token);
                             call.resolve(ret);
                         } else {
-                            resolveDriveAuthFailure(call, "Google Drive did not return an access token.");
+                            resolveDriveAuthFailure(call, "OAUTH_ERROR", "Google Drive did not return an access token.");
                         }
                     }
                 })
-                .addOnFailureListener(e -> resolveDriveAuthFailure(
-                        call,
-                        e.getMessage() != null ? e.getMessage() : "Google Drive authorization failed."
-                ));
+                .addOnFailureListener(e -> {
+                    String msg = e.getMessage() != null ? e.getMessage() : "Google Drive authorization failed.";
+                    String errCode = (msg.contains("10:") || msg.contains("DEVELOPER_ERROR") || msg.contains("not registered"))
+                            ? "UNREGISTERED_ANDROID_OAUTH"
+                            : "OAUTH_ERROR";
+                    resolveDriveAuthFailure(call, errCode, msg);
+                });
     }
 
     private void handleDriveAuthActivityResult(ActivityResult result) {
@@ -396,37 +419,110 @@ public class MoneyTrackerNativePlugin extends Plugin {
         pendingDriveAuthCall = null;
         if (call == null) return;
 
+        long elapsedMs = SystemClock.elapsedRealtime() - driveConsentLaunchedAtMs;
         Activity activity = getActivity();
-        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || activity == null) {
-            resolveDriveAuthFailure(call, "Google Drive authorization was cancelled.");
+        if (activity == null) {
+            resolveDriveAuthFailure(call, "OAUTH_ERROR", "Activity unavailable.");
             return;
         }
 
-        try {
-            AuthorizationResult authResult = Identity.getAuthorizationClient(activity)
-                    .getAuthorizationResultFromIntent(result.getData());
-            String token = authResult.getAccessToken();
-            if (token != null && !token.isEmpty()) {
-                JSObject ret = new JSObject();
-                ret.put("granted", true);
-                ret.put("accessToken", token);
-                call.resolve(ret);
-            } else {
-                resolveDriveAuthFailure(call, "No Google Drive access token received.");
+        // Always try parsing Play Services result first so real ApiException status codes are surfaced
+        if (result.getData() != null) {
+            try {
+                AuthorizationResult authResult = Identity.getAuthorizationClient(activity)
+                        .getAuthorizationResultFromIntent(result.getData());
+                String token = authResult.getAccessToken();
+                if (token != null && !token.isEmpty()) {
+                    JSObject ret = new JSObject();
+                    ret.put("granted", true);
+                    ret.put("accessToken", token);
+                    call.resolve(ret);
+                    return;
+                }
+            } catch (ApiException e) {
+                int statusCode = e.getStatusCode();
+                if (statusCode == 10 || statusCode == 12500) {
+                    resolveDriveAuthFailure(
+                            call,
+                            "UNREGISTERED_ANDROID_OAUTH",
+                            "Android OAuth Client (Package + SHA-1) is not registered in Google Cloud Console (code " + statusCode + ")."
+                    );
+                    return;
+                }
+                if (statusCode == 16 || statusCode == 12501) {
+                    if (elapsedMs < 1200L) {
+                        resolveDriveAuthFailure(
+                                call,
+                                "UNREGISTERED_ANDROID_OAUTH",
+                                "Google Play Services closed authorization immediately — register Package name + SHA-1 in Google Cloud Console."
+                        );
+                        return;
+                    }
+                    resolveDriveAuthFailure(call, "CANCELLED", "Google Drive authorization was cancelled.");
+                    return;
+                }
+                resolveDriveAuthFailure(
+                        call,
+                        "OAUTH_ERROR",
+                        "Google Drive OAuth error (" + statusCode + "): " + e.getMessage()
+                );
+                return;
             }
-        } catch (ApiException e) {
-            resolveDriveAuthFailure(
-                    call,
-                    "Google Drive OAuth error (" + e.getStatusCode() + "): " + e.getMessage()
-            );
         }
+
+        if (result.getResultCode() != Activity.RESULT_OK) {
+            if (elapsedMs < 1200L) {
+                resolveDriveAuthFailure(
+                        call,
+                        "UNREGISTERED_ANDROID_OAUTH",
+                        "Google Play Services rejected OAuth immediately — register Package name + SHA-1 in Google Cloud Console."
+                );
+            } else {
+                resolveDriveAuthFailure(call, "CANCELLED", "Google Drive authorization was cancelled.");
+            }
+            return;
+        }
+
+        resolveDriveAuthFailure(call, "OAUTH_ERROR", "No Google Drive access token received.");
     }
 
-    private void resolveDriveAuthFailure(PluginCall call, String errorMsg) {
+    private void resolveDriveAuthFailure(PluginCall call, String errorCode, String errorMsg) {
         JSObject ret = new JSObject();
         ret.put("granted", false);
+        ret.put("errorCode", errorCode);
         ret.put("error", errorMsg);
         call.resolve(ret);
+    }
+
+    @SuppressWarnings("deprecation")
+    private String computeSigningSha1(Context ctx, String packageName) {
+        try {
+            Signature[] signatures = null;
+            PackageManager pm = ctx.getPackageManager();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageInfo info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES);
+                SigningInfo signingInfo = info.signingInfo;
+                if (signingInfo != null) {
+                    signatures = signingInfo.hasMultipleSigners()
+                            ? signingInfo.getApkContentsSigners()
+                            : signingInfo.getSigningCertificateHistory();
+                }
+            } else {
+                PackageInfo info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES);
+                signatures = info.signatures;
+            }
+            if (signatures == null || signatures.length == 0) return "";
+            MessageDigest md = MessageDigest.getInstance("SHA-1");
+            byte[] digest = md.digest(signatures[0].toByteArray());
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < digest.length; i++) {
+                if (i > 0) sb.append(':');
+                sb.append(String.format(Locale.US, "%02X", digest[i]));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private void launchSystemGoogleAccountPicker(PluginCall call) {

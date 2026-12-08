@@ -5,9 +5,11 @@ import {
   Check,
   Cloud,
   CloudOff,
+  Copy,
   Crown,
   Download,
   Globe,
+  HardDrive,
   KeyRound,
   Landmark,
   Lock,
@@ -38,9 +40,11 @@ import {
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
 import { AppSelect } from '../components/AppSelect.tsx';
 import {
+  getAndroidAppSigningInfo,
   getAndroidNativeStatus,
   openAndroidNotificationAccess,
   requestAndroidPostNotifications,
+  type NativeAppSigningInfo,
   type NativePermissionStatus,
 } from '../native/androidBridge.ts';
 import { performGoogleSignIn, resolveGoogleWebClientId } from '../auth/googleAuth.ts';
@@ -104,18 +108,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
   const [pinInput, setPinInput] = useState('');
   const [vaultStatus, setVaultStatus] = useState<string | null>(null);
 
-  // Live native Android permission status
+  // Live native Android permission status & APK signing info
   const [androidStatus, setAndroidStatus] = useState<NativePermissionStatus>({
     isNativeAndroid: false,
     notificationAccessGranted: false,
     postNotificationsGranted: false,
   });
+  const [signingInfo, setSigningInfo] = useState<NativeAppSigningInfo | null>(null);
+  const [copiedField, setCopiedField] = useState<'pkg' | 'sha1' | null>(null);
 
   useEffect(() => {
     const refresh = () => {
       void getAndroidNativeStatus().then(setAndroidStatus);
     };
     refresh();
+    void getAndroidAppSigningInfo().then((info) => {
+      if (info) setSigningInfo(info);
+    });
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
@@ -123,6 +132,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
       document.removeEventListener('visibilitychange', refresh);
     };
   }, []);
+
+  const handleCopyText = async (value: string, field: 'pkg' | 'sha1') => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField((cur) => (cur === field ? null : cur)), 1800);
+    } catch {
+      // Fallback ignored if clipboard unavailable
+    }
+  };
 
   const handleLinkGoogle = async () => {
     setGoogleLoading(true);
@@ -257,6 +276,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
 
   const userInitial =
     state.user?.name?.charAt(0)?.toUpperCase() || state.user?.email?.charAt(0)?.toUpperCase() || 'G';
+  const activeTxCount = state.transactions.filter((tx) => !tx.deletedAt).length;
+  const rawSyncError = syncMessage || state.cloudSync.lastError || '';
+  const isUnregisteredOAuthError =
+    rawSyncError === 'UNREGISTERED_ANDROID_OAUTH' ||
+    rawSyncError.includes('SHA-1') ||
+    rawSyncError.includes('not registered');
+  const displaySyncError = isUnregisteredOAuthError
+    ? t.cloudUnregisteredOAuthError
+    : rawSyncError;
 
   return (
     <div className="space-y-6">
@@ -378,6 +406,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
               </span>
             </div>
 
+            {/* Local On-Device Storage Confirmation */}
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-3 py-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+                <HardDrive className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>{t.localSavedSummary}</span>
+              </span>
+              <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                {state.accounts.length} {t.accountsCount} • {activeTxCount}{' '}
+                {lang === 'vi' ? 'giao dịch' : 'txns'}
+              </span>
+            </div>
+
             {state.user && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border-hairline)]">
                 <div className="text-[11px] text-[var(--text-secondary)]">
@@ -413,10 +453,90 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
               </div>
             )}
 
-            {(syncMessage || state.cloudSync.lastError) && (
-              <p className="text-[11px] text-amber-500 leading-relaxed">
-                {syncMessage || state.cloudSync.lastError}
-              </p>
+            {displaySyncError && (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3 text-[11px] text-amber-600 dark:text-amber-400 flex items-start gap-2 leading-relaxed">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{displaySyncError}</span>
+              </div>
+            )}
+
+            {state.user && state.cloudSync.status !== 'synced' && androidStatus.isNativeAndroid && (
+              <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-3 space-y-2.5 text-[11px]">
+                <div className="font-semibold text-[var(--text-primary)]">{t.cloudSetupTitle}</div>
+                <ol className="list-decimal list-inside space-y-1 text-[var(--text-secondary)] leading-relaxed">
+                  <li>
+                    {lang === 'vi'
+                      ? 'Mở Google Cloud Console → APIs & Services → bật Google Drive API.'
+                      : 'Open Google Cloud Console → APIs & Services → enable Google Drive API.'}
+                  </li>
+                  <li>
+                    {lang === 'vi'
+                      ? 'Vào OAuth consent screen → thêm email của bạn vào mục Test users.'
+                      : 'In OAuth consent screen → add your email under Test users.'}
+                  </li>
+                  <li>
+                    {lang === 'vi'
+                      ? 'Vào Credentials → Create OAuth client ID → chọn Android và dán 2 giá trị bên dưới:'
+                      : 'In Credentials → Create OAuth client ID → choose Android and paste the 2 values below:'}
+                  </li>
+                </ol>
+
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between gap-2 rounded-lg surface-subtle px-2.5 py-1.5">
+                    <div className="min-w-0">
+                      <span className="text-[10px] text-[var(--text-tertiary)] block">Package name</span>
+                      <code className="text-[11px] font-mono text-[var(--text-primary)] break-all">
+                        {signingInfo?.packageName || 'com.moneytracker.app'}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyText(signingInfo?.packageName || 'com.moneytracker.app', 'pkg')
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[10px] font-semibold shrink-0 cursor-pointer"
+                    >
+                      {copiedField === 'pkg' ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-500" /> {t.copiedBtn}
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" /> {t.copyBtn}
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {signingInfo?.sha1 && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg surface-subtle px-2.5 py-1.5">
+                      <div className="min-w-0">
+                        <span className="text-[10px] text-[var(--text-tertiary)] block">
+                          SHA-1 Certificate Fingerprint
+                        </span>
+                        <code className="text-[10px] font-mono text-[var(--text-primary)] break-all">
+                          {signingInfo.sha1}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyText(signingInfo.sha1, 'sha1')}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[10px] font-semibold shrink-0 cursor-pointer"
+                      >
+                        {copiedField === 'sha1' ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-500" /> {t.copiedBtn}
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" /> {t.copyBtn}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
           </div>
 
