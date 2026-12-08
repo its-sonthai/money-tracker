@@ -13,6 +13,7 @@ public final class MoneyTrackerEventBus {
     public interface Listener {
         void onDraft(JSObject draft);
         void onAction(JSObject action);
+        void onSystemThemeChanged(JSObject themePayload);
     }
 
     private static final Object LOCK = new Object();
@@ -73,6 +74,18 @@ public final class MoneyTrackerEventBus {
         }
         if (listener != null) {
             listener.onAction(obj);
+        }
+    }
+
+    public static void emitSystemThemeChanged(String theme) {
+        JSObject obj = new JSObject();
+        obj.put("theme", theme);
+        Listener listener;
+        synchronized (LOCK) {
+            listener = activeListener;
+        }
+        if (listener != null) {
+            listener.onSystemThemeChanged(obj);
         }
     }
 

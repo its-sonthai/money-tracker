@@ -7,6 +7,7 @@ import {
   SAMPLE_VN_BANK_CSV,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
+import { AppSelect } from './AppSelect.tsx';
 
 interface CsvImportModalProps {
   open: boolean;
@@ -108,17 +109,17 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ open, onClose })
                   {t.autoAccount}
                 </div>
               ) : (
-                <select
+                <AppSelect
+                  title={t.csvTargetAccount}
                   value={resolvedAccountId}
-                  onChange={(e) => setAccountId(e.target.value)}
-                  className="mt-1 w-full rounded-xl px-3 py-2 text-sm surface-subtle focus:outline-none"
-                >
-                  {activeAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setAccountId}
+                  className="mt-1"
+                  options={activeAccounts.map((acc) => ({
+                    value: acc.id,
+                    label: acc.name,
+                    dotColor: acc.color,
+                  }))}
+                />
               )}
             </div>
             <div className="flex items-end gap-2">

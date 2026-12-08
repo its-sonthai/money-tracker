@@ -15,6 +15,7 @@ import {
   type TransactionKind,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
+import { AppSelect } from './AppSelect.tsx';
 import { formatLocalizedDate } from '../i18n/translations.ts';
 
 interface TransactionDetailDrawerProps {
@@ -203,17 +204,13 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
             <label className="text-xs font-medium text-[var(--text-secondary)]">
               {t.accountingKind}
             </label>
-            <select
+            <AppSelect
+              title={t.accountingKind}
               value={kind}
-              onChange={(e) => setKind(e.target.value as TransactionKind)}
-              className="mt-1 w-full rounded-xl px-3 py-2 text-sm surface-subtle focus:outline-none"
-            >
-              {kindOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setKind(val as TransactionKind)}
+              className="mt-1"
+              options={kindOptions}
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -221,39 +218,43 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
               <label className="text-xs font-medium text-[var(--text-secondary)]">
                 {t.categoryLabel}
               </label>
-              <select
+              <AppSelect
+                title={t.categoryLabel}
                 value={categoryId}
-                onChange={(e) => {
-                  setCategoryId(e.target.value);
+                onChange={(val) => {
+                  setCategoryId(val);
                   setSubcategoryId('');
                 }}
-                className="mt-1 w-full rounded-xl px-3 py-2 text-sm surface-subtle focus:outline-none"
-              >
-                <option value="">{catLabel(undefined)}</option>
-                {parentCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {catLabel(c)}
-                  </option>
-                ))}
-              </select>
+                className="mt-1"
+                options={[
+                  { value: '', label: catLabel(undefined) },
+                  ...parentCategories.map((c) => ({
+                    value: c.id,
+                    label: catLabel(c),
+                    dotColor: c.color,
+                  })),
+                ]}
+              />
             </div>
             <div>
               <label className="text-xs font-medium text-[var(--text-secondary)]">
                 {t.subcategory}
               </label>
-              <select
+              <AppSelect
+                title={t.subcategory}
                 value={subcategoryId}
-                onChange={(e) => setSubcategoryId(e.target.value)}
+                onChange={setSubcategoryId}
                 disabled={subCategories.length === 0}
-                className="mt-1 w-full rounded-xl px-3 py-2 text-sm surface-subtle disabled:opacity-50 focus:outline-none"
-              >
-                <option value="">{t.none}</option>
-                {subCategories.map((sc) => (
-                  <option key={sc.id} value={sc.id}>
-                    {catLabel(sc)}
-                  </option>
-                ))}
-              </select>
+                className="mt-1"
+                options={[
+                  { value: '', label: t.none },
+                  ...subCategories.map((sc) => ({
+                    value: sc.id,
+                    label: catLabel(sc),
+                    dotColor: sc.color,
+                  })),
+                ]}
+              />
             </div>
           </div>
 

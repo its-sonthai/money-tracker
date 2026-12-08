@@ -57,7 +57,7 @@ export function createEmptyInitialState(language: AppLanguage = 'vi'): MoneyTrac
     },
     auditLogs: [],
     tier: 'free',
-    theme: 'dark',
+    theme: 'system',
   };
 }
 
@@ -757,6 +757,6 @@ export function createInitialSeedState(now: Date = new Date()): MoneyTrackerStat
       },
     ],
     tier: 'free',
-    theme: 'dark',
+    theme: 'system',
   };
 }

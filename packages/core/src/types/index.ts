@@ -238,6 +238,7 @@ export interface NotificationSettings {
 export type SubscriptionTier = 'free' | 'premium';
 
 export type AppLanguage = 'vi' | 'en';
+export type ThemeMode = 'system' | 'light' | 'dark';
 
 export interface AuthUserProfile {
   id: string;
@@ -295,5 +296,5 @@ export interface MoneyTrackerState {
   securitySettings: SecuritySettings;
   auditLogs: AuditLogEntry[];
   tier: SubscriptionTier;
-  theme: 'light' | 'dark';
+  theme: ThemeMode;
 }

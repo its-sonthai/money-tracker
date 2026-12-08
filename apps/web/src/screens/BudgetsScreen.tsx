@@ -18,6 +18,8 @@ import {
   type BudgetPeriodType,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
+import { AppSelect } from '../components/AppSelect.tsx';
+import { AppDatePicker, AppTimePicker } from '../components/AppDateTimePicker.tsx';
 
 export const BudgetsScreen: React.FC = () => {
   const {
@@ -41,8 +43,15 @@ export const BudgetsScreen: React.FC = () => {
   const [bPeriod, setBPeriod] = useState<BudgetPeriodType>('monthly');
   const [bCategoryId, setBCategoryId] = useState('');
   const [bLimit, setBLimit] = useState('3000000');
-  const [bStart, setBStart] = useState('');
-  const [bEnd, setBEnd] = useState('');
+  const [bStart, setBStart] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  });
+  const [bEnd, setBEnd] = useState(() => {
+    const now = new Date();
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  });
   const [bThresholds, setBThresholds] = useState('50, 80, 100');
 
   const blur = state.securitySettings.privacyBlurBalances;
@@ -150,31 +159,35 @@ export const BudgetsScreen: React.FC = () => {
             </div>
             <div>
               <label className="text-xs text-[var(--text-secondary)]">{t.period}</label>
-              <select
+              <AppSelect
+                title={t.period}
                 value={bPeriod}
-                onChange={(e) => setBPeriod(e.target.value as BudgetPeriodType)}
-                className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle focus:outline-none"
-              >
-                <option value="daily">{t.periodDaily}</option>
-                <option value="weekly">{t.periodWeekly}</option>
-                <option value="monthly">{t.periodMonthly}</option>
-                <option value="custom">{t.periodCustom}</option>
-              </select>
+                onChange={(val) => setBPeriod(val as BudgetPeriodType)}
+                className="mt-1 text-xs"
+                options={[
+                  { value: 'daily', label: t.periodDaily },
+                  { value: 'weekly', label: t.periodWeekly },
+                  { value: 'monthly', label: t.periodMonthly },
+                  { value: 'custom', label: t.periodCustom },
+                ]}
+              />
             </div>
             <div>
               <label className="text-xs text-[var(--text-secondary)]">{t.categoryOptional}</label>
-              <select
+              <AppSelect
+                title={t.categoryOptional}
                 value={bCategoryId}
-                onChange={(e) => setBCategoryId(e.target.value)}
-                className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle focus:outline-none"
-              >
-                <option value="">{t.allSpending}</option>
-                {expenseCategories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {catLabel(c)}
-                  </option>
-                ))}
-              </select>
+                onChange={setBCategoryId}
+                className="mt-1 text-xs"
+                options={[
+                  { value: '', label: t.allSpending },
+                  ...expenseCategories.map((c) => ({
+                    value: c.id,
+                    label: catLabel(c),
+                    dotColor: c.color,
+                  })),
+                ]}
+              />
             </div>
             <div>
               <label className="text-xs text-[var(--text-secondary)]">{t.limitVnd}</label>
@@ -189,23 +202,23 @@ export const BudgetsScreen: React.FC = () => {
           </div>
 
           {bPeriod === 'custom' && (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-xs text-[var(--text-secondary)]">{t.startDate}</label>
-                <input
-                  type="date"
+                <AppDatePicker
+                  title={t.startDate}
                   value={bStart}
-                  onChange={(e) => setBStart(e.target.value)}
-                  className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle"
+                  onChange={setBStart}
+                  className="mt-1 text-xs"
                 />
               </div>
               <div>
                 <label className="text-xs text-[var(--text-secondary)]">{t.endDate}</label>
-                <input
-                  type="date"
+                <AppDatePicker
+                  title={t.endDate}
                   value={bEnd}
-                  onChange={(e) => setBEnd(e.target.value)}
-                  className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle"
+                  onChange={setBEnd}
+                  className="mt-1 text-xs"
                 />
               </div>
             </div>
@@ -279,20 +292,20 @@ export const BudgetsScreen: React.FC = () => {
             </div>
             <div>
               <label className="text-xs text-[var(--text-secondary)]">{t.quietStart}</label>
-              <input
-                type="time"
+              <AppTimePicker
+                title={t.quietStart}
                 value={state.anomalyConfig.quietHoursStart}
-                onChange={(e) => updateAnomalyConfig({ quietHoursStart: e.target.value })}
-                className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle"
+                onChange={(val) => updateAnomalyConfig({ quietHoursStart: val })}
+                className="mt-1 text-xs"
               />
             </div>
             <div>
               <label className="text-xs text-[var(--text-secondary)]">{t.quietEnd}</label>
-              <input
-                type="time"
+              <AppTimePicker
+                title={t.quietEnd}
                 value={state.anomalyConfig.quietHoursEnd}
-                onChange={(e) => updateAnomalyConfig({ quietHoursEnd: e.target.value })}
-                className="mt-1 w-full rounded-xl px-3 py-2 text-xs surface-subtle"
+                onChange={(val) => updateAnomalyConfig({ quietHoursEnd: val })}
+                className="mt-1 text-xs"
               />
             </div>
           </div>

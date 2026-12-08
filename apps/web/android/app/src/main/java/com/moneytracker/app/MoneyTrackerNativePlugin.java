@@ -9,6 +9,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -90,6 +91,11 @@ public class MoneyTrackerNativePlugin extends Plugin {
             public void onAction(JSObject action) {
                 notifyListeners("quickCategorizeAction", action, true);
             }
+
+            @Override
+            public void onSystemThemeChanged(JSObject themePayload) {
+                notifyListeners("systemThemeChanged", themePayload, true);
+            }
         });
     }
 
@@ -100,10 +106,21 @@ public class MoneyTrackerNativePlugin extends Plugin {
         super.handleOnDestroy();
     }
 
+    @PluginMethod
+    public void getSystemTheme(PluginCall call) {
+        int nightFlags = getContext().getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        String theme = (nightFlags == Configuration.UI_MODE_NIGHT_YES) ? "dark" : "light";
+        JSObject ret = new JSObject();
+        ret.put("theme", theme);
+        call.resolve(ret);
+    }
+
     @SuppressWarnings("deprecation")
     @PluginMethod
     public void setSystemBarTheme(PluginCall call) {
         String theme = call.getString("theme", "dark");
+        boolean followSystem = Boolean.TRUE.equals(call.getBoolean("followSystem", false));
         boolean isLight = "light".equalsIgnoreCase(theme);
         Activity activity = getActivity();
         if (activity == null) {
@@ -111,22 +128,26 @@ public class MoneyTrackerNativePlugin extends Plugin {
             return;
         }
         activity.runOnUiThread(() -> {
-            int bgColor = Color.parseColor(isLight ? "#F5F6F8" : "#090B0E");
-            activity.getWindow().setStatusBarColor(bgColor);
-            activity.getWindow().setNavigationBarColor(bgColor);
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).setSystemBarAppearance(isLight, followSystem);
+            } else {
+                int bgColor = Color.parseColor(isLight ? "#F5F6F8" : "#090B0E");
+                activity.getWindow().setStatusBarColor(bgColor);
+                activity.getWindow().setNavigationBarColor(bgColor);
 
-            View rootView = activity.findViewById(android.R.id.content);
-            if (rootView != null) {
-                rootView.setBackgroundColor(bgColor);
-            }
+                View rootView = activity.findViewById(android.R.id.content);
+                if (rootView != null) {
+                    rootView.setBackgroundColor(bgColor);
+                }
 
-            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
-                    activity.getWindow(),
-                    activity.getWindow().getDecorView()
-            );
-            if (controller != null) {
-                controller.setAppearanceLightStatusBars(isLight);
-                controller.setAppearanceLightNavigationBars(isLight);
+                WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
+                        activity.getWindow(),
+                        activity.getWindow().getDecorView()
+                );
+                if (controller != null) {
+                    controller.setAppearanceLightStatusBars(isLight);
+                    controller.setAppearanceLightNavigationBars(isLight);
+                }
             }
             call.resolve();
         });

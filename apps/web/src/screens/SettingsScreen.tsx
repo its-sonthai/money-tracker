@@ -12,11 +12,14 @@ import {
   Landmark,
   Lock,
   LogOut,
+  Monitor,
+  Moon,
   Plus,
   RefreshCw,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Sun,
   Trash2,
   Upload,
   UserCircle2,
@@ -29,9 +32,11 @@ import {
   type AccountType,
   type AppLanguage,
   type CategoryScope,
+  type ThemeMode,
   type VietnamBankCode,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
+import { AppSelect } from '../components/AppSelect.tsx';
 import {
   getAndroidNativeStatus,
   openAndroidNotificationAccess,
@@ -65,7 +70,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     deleteRule,
     toggleAllowedBankApp,
     linkBankAppAccount,
-    toggleTheme,
+    setTheme,
     togglePrivacyBlur,
     setTier,
     setPasscode,
@@ -482,18 +487,46 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2 pt-3 border-t border-[var(--border-hairline)]">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="flex-1 px-3 py-2 rounded-xl text-xs font-semibold surface-subtle cursor-pointer"
-            >
-              {t.themeLabel}: {state.theme === 'dark' ? t.darkMode : t.lightMode}
-            </button>
+          <div className="space-y-2.5 pt-3 border-t border-[var(--border-hairline)]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">{t.themeLabel}</span>
+              {state.theme === 'system' && (
+                <span className="text-[10px] font-medium text-emerald-500">{t.systemMode}</span>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl surface-subtle">
+              {([
+                { value: 'system', label: t.systemMode, Icon: Monitor },
+                { value: 'dark', label: t.darkMode, Icon: Moon },
+                { value: 'light', label: t.lightMode, Icon: Sun },
+              ] as { value: ThemeMode; label: string; Icon: React.ComponentType<{ className?: string }> }[]).map(
+                ({ value, label, Icon }) => {
+                  const active = state.theme === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setTheme(value)}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs border border-emerald-500/35'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-emerald-500' : ''}`} />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                }
+              )}
+            </div>
+            {state.theme === 'system' && (
+              <p className="text-[11px] text-[var(--text-tertiary)]">{t.themeFollowsDevice}</p>
+            )}
             <button
               type="button"
               onClick={togglePrivacyBlur}
-              className="flex-1 px-3 py-2 rounded-xl text-xs font-semibold surface-subtle cursor-pointer"
+              className="w-full px-3 py-2 rounded-xl text-xs font-semibold surface-subtle cursor-pointer"
             >
               {t.privacyBlur}: {state.securitySettings.privacyBlurBalances ? t.on : t.off}
             </button>
@@ -632,18 +665,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <select
+                    <AppSelect
+                      compact
+                      title={app.bankName}
                       value={app.linkedAccountId ?? ''}
-                      onChange={(e) => linkBankAppAccount(app.bankCode, e.target.value)}
-                      className="text-[11px] rounded-lg px-2 py-1 bg-[var(--bg-surface)] border border-[var(--border-hairline)] max-w-[110px]"
-                    >
-                      <option value="">{t.autoAccount}</option>
-                      {state.accounts.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => linkBankAppAccount(app.bankCode, val)}
+                      className="max-w-[128px] !bg-[var(--bg-surface)]"
+                      options={[
+                        { value: '', label: t.autoAccount },
+                        ...state.accounts.map((a) => ({
+                          value: a.id,
+                          label: a.name,
+                          dotColor: a.color,
+                        })),
+                      ]}
+                    />
                     <button
                       type="button"
                       onClick={() => toggleAllowedBankApp(app.bankCode)}
@@ -691,29 +727,32 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
               className="rounded-xl px-3 py-2 text-xs bg-[var(--bg-surface)] border border-[var(--border-hairline)]"
               required
             />
-            <select
+            <AppSelect
+              title={t.addAccount}
               value={accType}
-              onChange={(e) => setAccType(e.target.value as AccountType)}
-              className="rounded-xl px-3 py-2 text-xs bg-[var(--bg-surface)] border border-[var(--border-hairline)]"
-            >
-              <option value="bank">{t.banks}</option>
-              <option value="cash">{t.cash}</option>
-              <option value="credit_card">{t.creditCard}</option>
-              <option value="e_wallet">{t.eWallets}</option>
-              <option value="savings">Savings</option>
-            </select>
+              onChange={(val) => setAccType(val as AccountType)}
+              className="!bg-[var(--bg-surface)] text-xs"
+              options={[
+                { value: 'bank', label: t.banks },
+                { value: 'cash', label: t.cash },
+                { value: 'credit_card', label: t.creditCard },
+                { value: 'e_wallet', label: t.eWallets },
+                { value: 'savings', label: lang === 'vi' ? 'Tiết kiệm' : 'Savings' },
+              ]}
+            />
             {accType === 'bank' ? (
-              <select
+              <AppSelect
+                title={t.banks}
                 value={accBank}
-                onChange={(e) => setAccBank(e.target.value as VietnamBankCode)}
-                className="rounded-xl px-3 py-2 text-xs bg-[var(--bg-surface)] border border-[var(--border-hairline)]"
-              >
-                {VIETNAM_BANKS.map((b) => (
-                  <option key={b.code} value={b.code}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setAccBank(val as VietnamBankCode)}
+                className="!bg-[var(--bg-surface)] text-xs"
+                options={VIETNAM_BANKS.map((b) => ({
+                  value: b.code,
+                  label: b.name,
+                  sublabel: b.shortName,
+                  dotColor: b.color,
+                }))}
+              />
             ) : (
               <input
                 type="text"
@@ -830,14 +869,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
               placeholder={t.customCatPlaceholder}
               className="flex-1 rounded-xl px-3 py-2 text-xs surface-subtle focus:outline-none"
             />
-            <select
+            <AppSelect
+              title={t.addCustomCategory}
               value={catScope}
-              onChange={(e) => setCatScope(e.target.value as CategoryScope)}
-              className="rounded-xl px-3 py-2 text-xs surface-subtle"
-            >
-              <option value="expense">{t.expense}</option>
-              <option value="income">{t.income}</option>
-            </select>
+              onChange={(val) => setCatScope(val as CategoryScope)}
+              className="sm:w-36 text-xs"
+              options={[
+                { value: 'expense', label: t.expense, dotColor: '#F43F5E' },
+                { value: 'income', label: t.income, dotColor: '#10B981' },
+              ]}
+            />
             <button
               type="submit"
               className="px-4 py-2 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-semibold cursor-pointer"

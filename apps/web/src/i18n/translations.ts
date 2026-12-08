@@ -87,7 +87,23 @@ export const TRANSLATIONS = {
     simulateAlert: 'Thử thông báo NH',
     lightMode: 'Sáng',
     darkMode: 'Tối',
+    systemMode: 'Theo máy',
+    themeFollowsDevice: 'Tự động đổi sáng/tối theo cài đặt điện thoại',
     lockVault: 'Khóa két',
+
+    // Custom Picker Sheets
+    pickerSelectOption: 'Chọn tùy chọn',
+    pickerDone: 'Xong',
+    pickerCancel: 'Hủy',
+    pickerToday: 'Hôm nay',
+    pickerYesterday: 'Hôm qua',
+    pickerNow: 'Bây giờ',
+    pickerPickDate: 'Chọn ngày',
+    pickerPickDateTime: 'Chọn ngày & giờ',
+    pickerPickTime: 'Chọn giờ',
+    pickerHour: 'Giờ',
+    pickerMinute: 'Phút',
+    pickerNoOptions: 'Không có lựa chọn nào',
 
     // Auth / Welcome Screen
     welcomeBadge: 'Bảo mật cục bộ • Sẵn sàng liên kết Google',
@@ -427,7 +443,23 @@ export const TRANSLATIONS = {
     simulateAlert: 'Simulate Bank Alert',
     lightMode: 'Light',
     darkMode: 'Dark',
+    systemMode: 'System',
+    themeFollowsDevice: 'Automatically matches your device dark/light setting',
     lockVault: 'Lock Vault',
+
+    // Custom Picker Sheets
+    pickerSelectOption: 'Select option',
+    pickerDone: 'Done',
+    pickerCancel: 'Cancel',
+    pickerToday: 'Today',
+    pickerYesterday: 'Yesterday',
+    pickerNow: 'Now',
+    pickerPickDate: 'Choose Date',
+    pickerPickDateTime: 'Choose Date & Time',
+    pickerPickTime: 'Choose Time',
+    pickerHour: 'Hour',
+    pickerMinute: 'Minute',
+    pickerNoOptions: 'No options available',
 
     // Auth / Welcome Screen
     welcomeBadge: 'Local-First Privacy • Google Account Ready',

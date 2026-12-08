@@ -29,7 +29,7 @@ export interface CloudVaultSnapshot {
   dismissedAnomalyIds: string[];
   notificationSettings: NotificationSettings;
   language: AppLanguage;
-  theme: 'light' | 'dark';
+  theme: 'system' | 'light' | 'dark';
 }
 
 export interface MergeSummary {

@@ -45,6 +45,7 @@ import {
   type NetWorthOverview,
   type RawBankNotification,
   type SubscriptionTier,
+  type ThemeMode,
   type Transaction,
   type TransactionAttachment,
   type TransactionDirection,
@@ -54,7 +55,9 @@ import {
 } from '@money-tracker/core';
 import {
   fireNativeAndroidOneTapNotification,
+  getAndroidSystemTheme,
   isNativeAndroidApp,
+  subscribeAndroidSystemTheme,
   subscribeNativeAndroidEvents,
   syncAllowedPackagesToAndroid,
   syncAndroidSystemBarTheme,
@@ -75,6 +78,7 @@ import {
 const LEGACY_DEMO_STORAGE_KEY = 'money_tracker_vault_v1';
 const STORAGE_KEY = 'money_tracker_vault_v2';
 const LANG_STORAGE_KEY = 'money_tracker_lang_v1';
+const THEME_SYSTEM_MIGRATION_KEY = 'money_tracker_theme_system_default_v1';
 const SESSION_DRIVE_TOKEN_KEY = 'money_tracker_drive_token_session';
 
 export interface ActiveOneTapToast {
@@ -230,7 +234,8 @@ interface MoneyTrackerContextValue {
   toggleAllowedBankApp: (bankCode: VietnamBankCode) => void;
   linkBankAppAccount: (bankCode: VietnamBankCode, accountId: string) => void;
   updateNotificationSettings: (patch: Partial<MoneyTrackerState['notificationSettings']>) => void;
-  setTheme: (theme: 'light' | 'dark') => void;
+  resolvedTheme: 'light' | 'dark';
+  setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   togglePrivacyBlur: () => void;
   setTier: (tier: SubscriptionTier) => void;
@@ -267,8 +272,18 @@ function loadState(): MoneyTrackerState {
     if (raw) {
       const parsed = JSON.parse(raw) as MoneyTrackerState;
       if (parsed && parsed.version === 2 && Array.isArray(parsed.accounts)) {
+        const migratedSystemDefault = localStorage.getItem(THEME_SYSTEM_MIGRATION_KEY) === '1';
+        let normalizedTheme: ThemeMode =
+          parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
+            ? parsed.theme
+            : 'system';
+        if (!migratedSystemDefault) {
+          normalizedTheme = 'system';
+          localStorage.setItem(THEME_SYSTEM_MIGRATION_KEY, '1');
+        }
         return {
           ...parsed,
+          theme: normalizedTheme,
           language: parsed.language === 'en' ? 'en' : 'vi',
           cloudSync: parsed.cloudSync ?? {
             provider: parsed.user?.provider === 'google' ? 'google_drive_appdata' : 'none',
@@ -278,6 +293,7 @@ function loadState(): MoneyTrackerState {
         };
       }
     }
+    localStorage.setItem(THEME_SYSTEM_MIGRATION_KEY, '1');
   } catch {
     // Fallback to fresh empty state
   }
@@ -321,6 +337,58 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [cloudBanner, setCloudBanner] = useState<string | null>(null);
   const dismissCloudBanner = useCallback(() => setCloudBanner(null), []);
 
+  // Track real-time OS Dark/Light preference (Web matchMedia + Native Android uiMode)
+  const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    return 'light';
+  });
+
+  useEffect(() => {
+    const cleanups: (() => void)[] = [];
+
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const media = window.matchMedia('(prefers-color-scheme: dark)');
+      const onMediaChange = (e: MediaQueryListEvent) => {
+        setSystemTheme(e.matches ? 'dark' : 'light');
+      };
+      if (typeof media.addEventListener === 'function') {
+        media.addEventListener('change', onMediaChange);
+        cleanups.push(() => media.removeEventListener('change', onMediaChange));
+      } else if (typeof media.addListener === 'function') {
+        media.addListener(onMediaChange);
+        cleanups.push(() => media.removeListener(onMediaChange));
+      }
+    }
+
+    let cancelled = false;
+    void getAndroidSystemTheme().then((nativeTheme) => {
+      if (!cancelled && nativeTheme) {
+        setSystemTheme(nativeTheme);
+      }
+    });
+    void subscribeAndroidSystemTheme((nativeTheme) => {
+      if (!cancelled) {
+        setSystemTheme(nativeTheme);
+      }
+    }).then((unsub) => {
+      if (cancelled) {
+        unsub();
+      } else {
+        cleanups.push(unsub);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      for (const fn of cleanups) fn();
+    };
+  }, []);
+
+  const resolvedTheme: 'light' | 'dark' =
+    state.theme === 'system' ? systemTheme : state.theme;
+
   // Persist to localStorage
   useEffect(() => {
     try {
@@ -331,17 +399,27 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, [state]);
 
-  // Apply light/dark theme & lang attribute to <html> and sync Android system bars
+  // Apply resolved light/dark theme & lang attribute to <html>, update theme-color meta, and sync Android system bars
   useEffect(() => {
     const root = document.documentElement;
     root.lang = state.language;
-    if (state.theme === 'dark') {
+    if (resolvedTheme === 'dark') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
-    void syncAndroidSystemBarTheme(state.theme);
-  }, [state.theme, state.language]);
+
+    const themeColor = resolvedTheme === 'dark' ? '#090B0E' : '#F5F6F8';
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', themeColor);
+
+    void syncAndroidSystemBarTheme(resolvedTheme, state.theme === 'system');
+  }, [resolvedTheme, state.theme, state.language]);
 
   const lang: AppLanguage = state.language;
   const t: Translations = TRANSLATIONS[lang];
@@ -1637,16 +1715,19 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     []
   );
 
-  const setTheme = useCallback((theme: 'light' | 'dark') => {
+  const setTheme = useCallback((theme: ThemeMode) => {
     setState((prev) => ({ ...prev, theme }));
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      theme: prev.theme === 'dark' ? 'light' : 'dark',
-    }));
-  }, []);
+    setState((prev) => {
+      const currentResolved = prev.theme === 'system' ? systemTheme : prev.theme;
+      return {
+        ...prev,
+        theme: currentResolved === 'dark' ? 'light' : 'dark',
+      };
+    });
+  }, [systemTheme]);
 
   const togglePrivacyBlur = useCallback(() => {
     setState((prev) => ({
@@ -1828,6 +1909,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     toggleAllowedBankApp,
     linkBankAppAccount,
     updateNotificationSettings,
+    resolvedTheme,
     setTheme,
     toggleTheme,
     togglePrivacyBlur,

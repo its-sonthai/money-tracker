@@ -5,13 +5,14 @@ import {
   ChevronDown,
   ChevronUp,
   Globe,
+  Monitor,
   Moon,
   ShieldCheck,
   Sparkles,
   Sun,
   Wallet,
 } from 'lucide-react';
-import type { AppLanguage } from '@money-tracker/core';
+import type { AppLanguage, ThemeMode } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
 import { performGoogleSignIn, resolveGoogleWebClientId } from '../auth/googleAuth.ts';
 
@@ -40,6 +41,7 @@ export const AuthWelcomeScreen: React.FC = () => {
   const {
     state,
     t,
+    resolvedTheme,
     setLanguage,
     setTheme,
     completeSignInWithGoogle,
@@ -111,11 +113,26 @@ export const AuthWelcomeScreen: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setTheme(state.theme === 'dark' ? 'light' : 'dark')}
+          onClick={() =>
+            setTheme(
+              state.theme === 'system'
+                ? resolvedTheme === 'dark'
+                  ? 'light'
+                  : 'dark'
+                : state.theme === 'dark'
+                  ? 'light'
+                  : 'system'
+            )
+          }
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl surface-card text-xs font-semibold cursor-pointer"
           aria-label={t.chooseTheme}
         >
-          {state.theme === 'dark' ? (
+          {state.theme === 'system' ? (
+            <>
+              <Monitor className="w-3.5 h-3.5 text-emerald-500" />
+              <span>{t.systemMode}</span>
+            </>
+          ) : state.theme === 'dark' ? (
             <>
               <Moon className="w-3.5 h-3.5 text-emerald-500" />
               <span>{t.darkMode}</span>
@@ -141,7 +158,7 @@ export const AuthWelcomeScreen: React.FC = () => {
         </div>
 
         {/* Quick Language & Theme Picker Card */}
-        <div className="surface-card rounded-3xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="surface-card rounded-3xl p-4 space-y-3">
           {/* Language */}
           <div className="space-y-1.5">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-tertiary)] px-1">
@@ -154,41 +171,50 @@ export const AuthWelcomeScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Theme (Light / Dark) */}
+          {/* Theme (System / Dark / Light) */}
           <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-tertiary)] px-1">
-              {state.theme === 'dark' ? (
-                <Moon className="w-3.5 h-3.5 text-emerald-500" />
-              ) : (
-                <Sun className="w-3.5 h-3.5 text-amber-500" />
+            <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-tertiary)] px-1">
+              <span className="inline-flex items-center gap-1.5">
+                {state.theme === 'system' ? (
+                  <Monitor className="w-3.5 h-3.5 text-emerald-500" />
+                ) : resolvedTheme === 'dark' ? (
+                  <Moon className="w-3.5 h-3.5 text-emerald-500" />
+                ) : (
+                  <Sun className="w-3.5 h-3.5 text-amber-500" />
+                )}
+                <span>{t.chooseTheme}</span>
+              </span>
+              {state.theme === 'system' && (
+                <span className="text-[10px] text-emerald-500 font-semibold">
+                  {resolvedTheme === 'dark' ? t.darkMode : t.lightMode}
+                </span>
               )}
-              <span>{t.chooseTheme}</span>
             </div>
-            <div className="flex p-1 rounded-2xl surface-subtle gap-1">
-              <button
-                type="button"
-                onClick={() => setTheme('dark')}
-                className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  state.theme === 'dark'
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Moon className="w-3.5 h-3.5" />
-                <span>{t.darkMode}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTheme('light')}
-                className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  state.theme === 'light'
-                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Sun className="w-3.5 h-3.5" />
-                <span>{t.lightMode}</span>
-              </button>
+            <div className="grid grid-cols-3 p-1 rounded-2xl surface-subtle gap-1">
+              {([
+                { value: 'system', label: t.systemMode, Icon: Monitor },
+                { value: 'dark', label: t.darkMode, Icon: Moon },
+                { value: 'light', label: t.lightMode, Icon: Sun },
+              ] as { value: ThemeMode; label: string; Icon: React.ComponentType<{ className?: string }> }[]).map(
+                ({ value, label, Icon }) => {
+                  const active = state.theme === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setTheme(value)}
+                      className={`py-2 px-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-emerald-500' : ''}`} />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                }
+              )}
             </div>
           </div>
         </div>

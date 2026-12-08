@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Calendar,
   Download,
   FileText,
   Printer,
@@ -26,6 +25,7 @@ import {
   toMonthKey,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
+import { AppSelect } from '../components/AppSelect.tsx';
 import { formatLocalizedMonth } from '../i18n/translations.ts';
 
 function getRecentMonthKeys(count: number): string[] {
@@ -102,19 +102,19 @@ export const ReportsScreen: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl surface-card text-xs font-semibold">
-            <Calendar className="w-3.5 h-3.5 text-emerald-500" />
-            <select
+          <div className="inline-flex items-center gap-1.5">
+            <AppSelect
+              compact
+              title={t.reportsTitle}
               value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="bg-transparent focus:outline-none cursor-pointer"
-            >
-              {monthOptions.map((mk) => (
-                <option key={mk} value={mk} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                  {mk}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedMonth}
+              className="!bg-[var(--bg-surface)] rounded-xl px-3 py-2 text-xs font-semibold"
+              options={monthOptions.map((mk) => ({
+                value: mk,
+                label: formatLocalizedMonth(mk, lang),
+                sublabel: mk,
+              }))}
+            />
           </div>
           <button
             type="button"

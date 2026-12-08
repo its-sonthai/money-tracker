@@ -71,6 +71,7 @@ const MoneyTrackerShell: React.FC = () => {
     anomalies,
     cloudBanner,
     dismissCloudBanner,
+    resolvedTheme,
     toggleTheme,
     lockVaultNow,
   } = useMoneyTracker();
@@ -252,7 +253,7 @@ const MoneyTrackerShell: React.FC = () => {
               onClick={toggleTheme}
               className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium surface-subtle cursor-pointer"
             >
-              {state.theme === 'dark' ? (
+              {resolvedTheme === 'dark' ? (
                 <>
                   <Sun className="w-3.5 h-3.5" /> {t.lightMode}
                 </>
@@ -308,7 +309,7 @@ const MoneyTrackerShell: React.FC = () => {
               title={t.themeLabel}
               className="p-2 rounded-xl surface-subtle text-[var(--text-secondary)] cursor-pointer"
             >
-              {state.theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
             {state.user && (
               <button

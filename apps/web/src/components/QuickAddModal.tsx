@@ -13,7 +13,14 @@ import {
   type TransactionKind,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
+import { AppSelect } from './AppSelect.tsx';
+import { AppDateTimePicker } from './AppDateTimePicker.tsx';
 import { CategoryIcon } from './CategoryIcon.tsx';
+
+function toLocalDateTimeInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 interface QuickAddModalProps {
   open: boolean;
@@ -35,7 +42,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
   const [categoryId, setCategoryId] = useState('exp_food');
   const [accountId, setAccountId] = useState(activeAccounts[0]?.id ?? '');
   const [toAccountId, setToAccountId] = useState(activeAccounts[1]?.id ?? activeAccounts[0]?.id ?? '');
-  const [dateValue, setDateValue] = useState(() => new Date().toISOString().slice(0, 16));
+  const [dateValue, setDateValue] = useState(() => toLocalDateTimeInput(new Date()));
   const [naturalText, setNaturalText] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -77,7 +84,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
     if (parsedNatural.accountId) setAccountId(parsedNatural.accountId);
     setMerchant(parsedNatural.merchant);
     setNote(parsedNatural.note);
-    setDateValue(parsedNatural.occurredAt.slice(0, 16));
+    const parsedDt = new Date(parsedNatural.occurredAt);
+    setDateValue(Number.isNaN(parsedDt.getTime()) ? toLocalDateTimeInput(new Date()) : toLocalDateTimeInput(parsedDt));
   };
 
   const handleAddChip = (delta: number) => {
@@ -305,33 +313,33 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
                     <label className="text-xs font-medium text-[var(--text-secondary)]">
                       {t.fromAccount}
                     </label>
-                    <select
+                    <AppSelect
+                      title={t.fromAccount}
                       value={resolvedAccountId}
-                      onChange={(e) => setAccountId(e.target.value)}
-                      className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm surface-subtle focus:outline-none"
-                    >
-                      {activeAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setAccountId}
+                      className="mt-1 py-2.5"
+                      options={activeAccounts.map((acc) => ({
+                        value: acc.id,
+                        label: acc.name,
+                        dotColor: acc.color,
+                      }))}
+                    />
                   </div>
                   <div>
                     <label className="text-xs font-medium text-[var(--text-secondary)]">
                       {t.toAccount}
                     </label>
-                    <select
+                    <AppSelect
+                      title={t.toAccount}
                       value={resolvedToAccountId}
-                      onChange={(e) => setToAccountId(e.target.value)}
-                      className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm surface-subtle focus:outline-none"
-                    >
-                      {activeAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setToAccountId}
+                      className="mt-1 py-2.5"
+                      options={activeAccounts.map((acc) => ({
+                        value: acc.id,
+                        label: acc.name,
+                        dotColor: acc.color,
+                      }))}
+                    />
                   </div>
                 </div>
               )}
@@ -427,11 +435,11 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
               <label className="text-xs font-medium text-[var(--text-secondary)]">
                 {t.dateTimeLabel}
               </label>
-              <input
-                type="datetime-local"
+              <AppDateTimePicker
+                title={t.dateTimeLabel}
                 value={dateValue}
-                onChange={(e) => setDateValue(e.target.value)}
-                className="mt-1 w-full rounded-xl px-3 py-2 text-sm surface-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/40 tabular-nums"
+                onChange={setDateValue}
+                className="mt-1"
               />
             </div>
           </div>

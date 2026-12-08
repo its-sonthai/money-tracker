@@ -19,6 +19,7 @@ import {
   type Transaction,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
+import { AppSelect } from '../components/AppSelect.tsx';
 import { CategoryIcon } from '../components/CategoryIcon.tsx';
 import { formatLocalizedDate } from '../i18n/translations.ts';
 
@@ -297,32 +298,40 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               className="w-full pl-9 pr-3 py-2 rounded-xl text-xs surface-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
             />
           </div>
-          <select
-            value={accountFilter}
-            onChange={(e) => setAccountFilter(e.target.value)}
-            className="sm:col-span-3 rounded-xl px-3 py-2 text-xs surface-subtle focus:outline-none"
-          >
-            <option value="all">{t.allAccounts}</option>
-            {state.accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="sm:col-span-3 rounded-xl px-3 py-2 text-xs surface-subtle focus:outline-none"
-          >
-            <option value="all">{t.allCategories}</option>
-            {state.categories
-              .filter((c) => !c.parentId)
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {catLabel(c)}
-                </option>
-              ))}
-          </select>
+          <div className="sm:col-span-3">
+            <AppSelect
+              title={t.accountLabel}
+              value={accountFilter}
+              onChange={setAccountFilter}
+              className="text-xs"
+              options={[
+                { value: 'all', label: t.allAccounts },
+                ...state.accounts.map((a) => ({
+                  value: a.id,
+                  label: a.name,
+                  dotColor: a.color,
+                })),
+              ]}
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <AppSelect
+              title={t.categoryLabel}
+              value={categoryFilter}
+              onChange={setCategoryFilter}
+              className="text-xs"
+              options={[
+                { value: 'all', label: t.allCategories },
+                ...state.categories
+                  .filter((c) => !c.parentId)
+                  .map((c) => ({
+                    value: c.id,
+                    label: catLabel(c),
+                    dotColor: c.color,
+                  })),
+              ]}
+            />
+          </div>
         </div>
       </div>
 

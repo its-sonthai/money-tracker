@@ -37,7 +37,8 @@ export interface NativeGoogleDriveAuthResponse {
 }
 
 interface MoneyTrackerNativePlugin {
-  setSystemBarTheme(options: { theme: 'light' | 'dark' }): Promise<void>;
+  getSystemTheme(): Promise<{ theme: 'light' | 'dark' }>;
+  setSystemBarTheme(options: { theme: 'light' | 'dark'; followSystem?: boolean }): Promise<void>;
   getPermissionStatus(): Promise<{
     notificationAccessGranted: boolean;
     postNotificationsGranted: boolean;
@@ -66,6 +67,10 @@ interface MoneyTrackerNativePlugin {
   addListener(
     eventName: 'quickCategorizeAction',
     listenerFunc: (event: NativeQuickCategorizeEvent) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'systemThemeChanged',
+    listenerFunc: (event: { theme: 'light' | 'dark' }) => void
   ): Promise<PluginListenerHandle>;
 }
 
@@ -139,10 +144,39 @@ export async function fireNativeAndroidOneTapNotification(params: {
   }
 }
 
-export async function syncAndroidSystemBarTheme(theme: 'light' | 'dark'): Promise<void> {
+export async function getAndroidSystemTheme(): Promise<'light' | 'dark' | null> {
+  if (!isNativeAndroidApp()) return null;
+  try {
+    const res = await MoneyTrackerNative.getSystemTheme();
+    return res.theme === 'dark' ? 'dark' : 'light';
+  } catch {
+    return null;
+  }
+}
+
+export async function subscribeAndroidSystemTheme(
+  onChange: (theme: 'light' | 'dark') => void
+): Promise<() => void> {
+  if (!isNativeAndroidApp()) return () => {};
+  try {
+    const handle = await MoneyTrackerNative.addListener('systemThemeChanged', (ev) => {
+      onChange(ev.theme === 'dark' ? 'dark' : 'light');
+    });
+    return () => {
+      handle.remove().catch(() => {});
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+export async function syncAndroidSystemBarTheme(
+  theme: 'light' | 'dark',
+  followSystem = false
+): Promise<void> {
   if (!isNativeAndroidApp()) return;
   try {
-    await MoneyTrackerNative.setSystemBarTheme({ theme });
+    await MoneyTrackerNative.setSystemBarTheme({ theme, followSystem });
   } catch {
     // Ignore when bridge unavailable
   }
