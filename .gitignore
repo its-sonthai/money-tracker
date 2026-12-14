@@ -23,6 +23,12 @@ apps/web/android/capacitor-cordova-android-plugins/build/
 *.apk
 *.aab
 
+# iOS / Xcode generated files
+apps/ios/*.xcodeproj/
+apps/ios/build/
+apps/ios/App/Resources/WebDist/assets/
+*.ipa
+
 # IDE & OS files
 .idea/
 .vscode/

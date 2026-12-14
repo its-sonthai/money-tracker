@@ -52,6 +52,12 @@ import {
   type NativeAppSigningInfo,
   type NativePermissionStatus,
 } from '../native/androidBridge.ts';
+import {
+  getIOSNativeInfo,
+  isNativeIOSApp,
+  nativeIOSRequestNotifications,
+  type NativeIOSInfo,
+} from '../native/iosBridge.ts';
 import { performGoogleSignIn, resolveGoogleWebClientId } from '../auth/googleAuth.ts';
 import { exportTextFile } from '../utils/fileExport.ts';
 
@@ -136,11 +142,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     postNotificationsGranted: false,
   });
   const [signingInfo, setSigningInfo] = useState<NativeAppSigningInfo | null>(null);
+  const [iosInfo, setIosInfo] = useState<NativeIOSInfo | null>(null);
   const [copiedField, setCopiedField] = useState<'pkg' | 'sha1' | null>(null);
+  const runningOnIOS = isNativeIOSApp();
 
   useEffect(() => {
     const refresh = () => {
       void getAndroidNativeStatus().then(setAndroidStatus);
+      if (isNativeIOSApp()) {
+        void getIOSNativeInfo().then((info) => {
+          if (info) setIosInfo(info);
+        });
+      }
     };
     refresh();
     void getAndroidAppSigningInfo().then((info) => {
@@ -611,7 +624,78 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
         </section>
       </div>
 
-      {/* 1. SMART BANK ALERT DETECTION */}
+      {/* 1. SMART BANK ALERT DETECTION (Android) OR APPLE PAY SHORTCUTS (iOS) */}
+      {runningOnIOS ? (
+        <section className="surface-card rounded-3xl p-5 space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
+                <Smartphone className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold">
+                  {lang === 'vi' ? 'Apple Pay & Phím tắt (iOS)' : 'Apple Pay & Shortcuts (iOS)'}
+                </h2>
+                <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
+                  {lang === 'vi'
+                    ? 'iOS không cho đọc thông báo app ngân hàng — dùng Tự động hóa Apple Pay để ghi chi tiêu 1 chạm'
+                    : 'iOS blocks reading bank notifications — use Apple Pay Shortcuts Automation for 1-tap logging'}
+                </p>
+              </div>
+            </div>
+
+            {iosInfo?.notificationsAuthorized ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-500 self-start sm:self-auto">
+                <Check className="w-3.5 h-3.5" />
+                {lang === 'vi' ? 'Đã bật thông báo 1 chạm' : '1-Tap Alerts Active'}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  const granted = await nativeIOSRequestNotifications();
+                  setIosInfo((cur) =>
+                    cur
+                      ? { ...cur, notificationsAuthorized: granted }
+                      : {
+                          platform: 'ios',
+                          appVersion: '1.0.0',
+                          isDebugBuild: false,
+                          notificationsAuthorized: granted,
+                        }
+                  );
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-500 text-white text-xs font-semibold cursor-pointer self-start sm:self-auto"
+              >
+                {lang === 'vi' ? 'Bật thông báo phân loại nhanh' : 'Enable 1-Tap Alerts'}
+              </button>
+            )}
+          </div>
+
+          <div className="rounded-2xl surface-subtle p-3.5 space-y-1.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+            <div className="font-semibold text-[var(--text-primary)]">
+              {lang === 'vi' ? 'Tự động ghi khi chạm Apple Pay (3 bước):' : 'Auto-log on Apple Pay tap (3 steps):'}
+            </div>
+            <ol className="list-decimal list-inside space-y-1 text-[11px]">
+              <li>
+                {lang === 'vi'
+                  ? 'Mở app Phím tắt (Shortcuts) → Tự động hóa (Automation) → dấu +'
+                  : 'Open Shortcuts app → Automation → tap +'}
+              </li>
+              <li>
+                {lang === 'vi'
+                  ? 'Chọn Giao dịch (Transaction) → chọn thẻ Apple Pay → Chạy ngay lập tức'
+                  : 'Select Transaction → pick your Apple Pay card → Run Immediately'}
+              </li>
+              <li>
+                {lang === 'vi'
+                  ? 'Thêm tác vụ "Ghi giao dịch Money Tracker" và nối Số tiền + Nơi chi từ giao dịch'
+                  : 'Add action "Log Transaction to Money Tracker" and pass Amount + Merchant'}
+              </li>
+            </ol>
+          </div>
+        </section>
+      ) : (
       <section className="surface-card rounded-3xl p-5 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -777,6 +861,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
           )}
         </div>
       </section>
+      )}
 
       {/* 2. ACCOUNTS MANAGER */}
       <section className="surface-card rounded-3xl p-5 space-y-4">

@@ -1,0 +1,141 @@
+name: iOS Build, Tests & IPA
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build Web + iOS Tests & Package IPA (macOS / Xcode)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run Core Unit & Financial Integrity Tests
+        run: npm test
+
+      - name: Typecheck & Build Production Web App
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Bundle Built Web Assets into iOS App
+        run: |
+          set -euo pipefail
+          rm -rf apps/ios/App/Resources/WebDist
+          mkdir -p apps/ios/App/Resources/WebDist
+          cp -R apps/web/dist/. apps/ios/App/Resources/WebDist/
+          test -f apps/ios/App/Resources/WebDist/index.html
+          ls -la apps/ios/App/Resources/WebDist
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        working-directory: apps/ios
+        run: xcodegen generate
+
+      - name: Select Xcode with Installed iOS SDK & Simulator
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          CANDIDATES=("$(xcode-select -p)")
+          for app in $(ls -dr /Applications/Xcode*.app 2>/dev/null); do
+            CANDIDATES+=("$app/Contents/Developer")
+          done
+
+          SIM_ID=""
+          for dev_dir in "${CANDIDATES[@]}"; do
+            [ -d "$dev_dir" ] || continue
+            echo "Checking Xcode at: $dev_dir"
+            sudo xcode-select -s "$dev_dir"
+            DEST_OUT=$(xcodebuild -project MoneyTracker.xcodeproj -scheme MoneyTracker -showdestinations 2>&1 || true)
+            FOUND_ID=$(printf "%s" "$DEST_OUT" | python3 -c "
+          import re, sys
+          text = sys.stdin.read()
+          eligible = text.split('Ineligible destinations')[0]
+          matches = re.findall(r'\{[^}]*platform:iOS Simulator[^}]*id:([0-9A-Fa-f-]{36})[^}]*name:([^,}]+)', eligible)
+          iphones = [m for m in matches if 'iPhone' in m[1]]
+          pick = iphones[-1][0] if iphones else (matches[-1][0] if matches else '')
+          print(pick)
+          ")
+            if [ -n "$FOUND_ID" ]; then
+              SIM_ID="$FOUND_ID"
+              echo "Selected Xcode: $dev_dir"
+              xcodebuild -version
+              swift --version
+              echo "Selected Eligible iPhone Simulator UDID: $SIM_ID"
+              echo "SIM_ID=$SIM_ID" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+
+          if [ -z "$SIM_ID" ]; then
+            echo "ERROR: No installed Xcode has an eligible iOS Simulator runtime."
+            xcodebuild -showsdks
+            exit 1
+          fi
+
+      - name: Build & Run iOS Unit Tests (iOS Simulator)
+        working-directory: apps/ios
+        run: |
+          set -o pipefail
+          if ! xcodebuild test \
+            -project MoneyTracker.xcodeproj \
+            -scheme MoneyTracker \
+            -destination "platform=iOS Simulator,id=$SIM_ID" 2>&1 | tee test.log; then
+            echo ""
+            echo "================ COMPILER / TEST ERRORS ================"
+            grep -n -E "(: error:|fatal error:|Test Case .* failed|Testing failed)" test.log | tail -n 100 || true
+            echo "========================================================"
+            exit 1
+          fi
+
+      - name: Build Unsigned iOS App & Package IPA (iPhone ARM64)
+        working-directory: apps/ios
+        run: |
+          set -euo pipefail
+          if ! xcodebuild build \
+            -project MoneyTracker.xcodeproj \
+            -scheme MoneyTracker \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ipa-build.log; then
+            echo ""
+            echo "================ IPA BUILD ERRORS ================"
+            grep -n -E "(: error:|fatal error:)" ipa-build.log | tail -n 100 || true
+            echo "=================================================="
+            exit 1
+          fi
+
+          rm -rf build/ipa build/MoneyTracker-unsigned.ipa
+          mkdir -p build/ipa/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/MoneyTracker.app build/ipa/Payload/
+          test -f build/ipa/Payload/MoneyTracker.app/WebDist/index.html
+          (cd build/ipa && zip -r -q ../MoneyTracker-unsigned.ipa Payload)
+          ls -lh build/MoneyTracker-unsigned.ipa
+
+      - name: Upload MoneyTracker iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoneyTracker-iOS-IPA
+          path: apps/ios/build/MoneyTracker-unsigned.ipa
+          if-no-files-found: error

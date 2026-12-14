@@ -65,6 +65,14 @@ import {
   syncAllowedPackagesToAndroid,
   syncAndroidSystemBarTheme,
 } from '../native/androidBridge.ts';
+import {
+  isNativeIOSApp,
+  nativeIOSDrainShortcutDrafts,
+  nativeIOSLoadVaultSnapshot,
+  nativeIOSSaveVaultSnapshot,
+  nativeIOSSetTheme,
+  subscribeIOSDraftUpdates,
+} from '../native/iosBridge.ts';
 import { authorizeGoogleDriveAccess, performGoogleSignOut } from '../auth/googleAuth.ts';
 import {
   downloadDriveVault,
@@ -437,12 +445,45 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const resolvedTheme: 'light' | 'dark' =
     state.theme === 'system' ? systemTheme : state.theme;
 
+  // Hydrate from native iOS Application Support backup if WKWebView localStorage was empty/evicted
+  const iosHydratedRef = useRef<boolean>(!isNativeIOSApp());
+  useEffect(() => {
+    if (!isNativeIOSApp()) return;
+    let cancelled = false;
+    void nativeIOSLoadVaultSnapshot().then((raw) => {
+      if (cancelled) return;
+      try {
+        const hasLocal = Boolean(localStorage.getItem(STORAGE_KEY));
+        if (!hasLocal && raw) {
+          const parsed = JSON.parse(raw) as MoneyTrackerState;
+          if (parsed && parsed.version === 2 && Array.isArray(parsed.accounts)) {
+            setState(parsed);
+            if (parsed.securitySettings?.passcodeEnabled && parsed.securitySettings?.passcodeHash) {
+              setIsLocked(true);
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed native snapshot
+      } finally {
+        iosHydratedRef.current = true;
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Persist to localStorage (surface visible warning instead of silently dropping writes on quota exhaustion)
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const serialized = JSON.stringify(state);
+      localStorage.setItem(STORAGE_KEY, serialized);
       localStorage.setItem(LANG_STORAGE_KEY, state.language);
       setStorageWarning((prev) => (prev ? null : prev));
+      if (isNativeIOSApp() && iosHydratedRef.current) {
+        void nativeIOSSaveVaultSnapshot(serialized);
+      }
     } catch {
       setStorageWarning(
         state.language === 'vi'
@@ -472,6 +513,9 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     meta.setAttribute('content', themeColor);
 
     void syncAndroidSystemBarTheme(resolvedTheme, state.theme === 'system');
+    if (isNativeIOSApp()) {
+      void nativeIOSSetTheme(state.theme);
+    }
   }, [resolvedTheme, state.theme, state.language]);
 
   const lang: AppLanguage = state.language;
@@ -1594,6 +1638,147 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     return () => {
       cleanup?.();
     };
+  }, []);
+
+  // Subscribe to native iOS Apple Pay / Shortcuts AppIntent drafts & One-Tap notification actions
+  useEffect(() => {
+    if (!isNativeIOSApp()) return;
+
+    const drainIOSInbox = () => {
+      void nativeIOSDrainShortcutDrafts().then(({ drafts, actions }) => {
+        if (drafts.length === 0 && actions.length === 0) return;
+
+        setState((prev) => {
+          const now = new Date().toISOString();
+          let nextAccounts = prev.accounts;
+          let nextTransactions = prev.transactions;
+          let nextAuditLogs = prev.auditLogs;
+
+          for (const draft of drafts) {
+            if (!draft.amountVND || draft.amountVND <= 0) continue;
+            if (nextTransactions.some((tx) => tx.id === draft.draftId)) continue;
+
+            const activeAccounts = nextAccounts.filter((a) => !a.isArchived);
+            const normalizedCard = draft.cardName ? normalizeText(draft.cardName) : '';
+            let matchedAccount =
+              (normalizedCard
+                ? activeAccounts.find((a) => normalizeText(a.name).includes(normalizedCard))
+                : undefined) ?? activeAccounts[0];
+
+            if (!matchedAccount) {
+              matchedAccount = {
+                id: generateId('acc'),
+                name: draft.cardName?.trim() || 'Apple Pay',
+                accountType: 'bank',
+                currency: 'VND',
+                openingBalance: 0,
+                balanceSource: 'manual',
+                syncStatus: 'manual',
+                color: '#059669',
+                icon: 'landmark',
+                includeInNetWorth: true,
+                createdAt: now,
+                updatedAt: now,
+              };
+              nextAccounts = [...nextAccounts, matchedAccount];
+            }
+
+            const occurredAt = new Date(draft.receivedAtMs || Date.now()).toISOString();
+            const merchant = draft.merchant.trim() || 'Apple Pay';
+            const rawDesc = `Apple Pay / Shortcuts: ${merchant}${draft.cardName ? ` (${draft.cardName})` : ''}`;
+
+            const dup = checkDuplicateTransaction(
+              {
+                accountId: matchedAccount.id,
+                direction: 'outflow',
+                amount: Math.round(draft.amountVND),
+                occurredAt,
+                rawDescription: rawDesc,
+                referenceId: draft.draftId,
+              },
+              nextTransactions
+            );
+            if (dup.isDuplicate) continue;
+
+            const suggestion = suggestCategory(
+              {
+                merchant,
+                rawDescription: rawDesc,
+                direction: 'outflow',
+                amount: Math.round(draft.amountVND),
+                accountId: matchedAccount.id,
+              },
+              { rules: prev.rules, history: nextTransactions, accounts: nextAccounts }
+            );
+
+            const tx: Transaction = {
+              id: draft.draftId,
+              accountId: matchedAccount.id,
+              kind: 'expense',
+              direction: 'outflow',
+              amount: Math.round(draft.amountVND),
+              currency: 'VND',
+              occurredAt,
+              merchant,
+              rawDescription: `Apple Pay / Shortcuts: ${merchant}`,
+              categoryId: suggestion.categoryId,
+              subcategoryId: suggestion.subcategoryId,
+              categoryStatus: 'pending',
+              suggestion,
+              note: draft.cardName ? `Apple Pay • ${draft.cardName}` : 'Apple Pay',
+              tags: ['apple-pay'],
+              attachments: [],
+              source: 'ios_shortcut',
+              fingerprint: buildTransactionFingerprint({
+                accountId: matchedAccount.id,
+                direction: 'outflow',
+                amount: Math.round(draft.amountVND),
+                occurredAt,
+                rawDescription: merchant,
+                referenceId: draft.draftId,
+              }),
+              createdAt: now,
+              updatedAt: now,
+            };
+
+            nextTransactions = [tx, ...nextTransactions];
+            nextAuditLogs = appendAudit(
+              { ...prev, auditLogs: nextAuditLogs },
+              'IOS_SHORTCUT_CAPTURED',
+              'transaction',
+              `Captured Apple Pay / Shortcuts transaction locally (-${Math.round(draft.amountVND).toLocaleString()} VND at ${merchant}).`,
+              tx.id
+            );
+          }
+
+          for (const action of actions) {
+            if (!action.draftId) continue;
+            nextTransactions = nextTransactions.map((t) => {
+              if (t.id !== action.draftId) return t;
+              const nextCat = action.categoryId || t.categoryId || 'exp_other';
+              return {
+                ...t,
+                categoryId: nextCat,
+                note: action.note ? action.note : t.note,
+                categoryStatus: 'confirmed' as const,
+                updatedAt: now,
+              };
+            });
+          }
+
+          return {
+            ...prev,
+            accounts: nextAccounts,
+            transactions: nextTransactions,
+            auditLogs: nextAuditLogs,
+          };
+        });
+      });
+    };
+
+    drainIOSInbox();
+    const unsub = subscribeIOSDraftUpdates(drainIOSInbox);
+    return () => unsub();
   }, []);
 
   const importCsvTransactions = useCallback<MoneyTrackerContextValue['importCsvTransactions']>(

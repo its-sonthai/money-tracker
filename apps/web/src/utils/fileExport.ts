@@ -3,6 +3,11 @@ import {
   nativePrintHtmlDocument,
   nativeShareTextFile,
 } from '../native/androidBridge.ts';
+import {
+  isNativeIOSApp,
+  nativeIOSPrintHtmlDocument,
+  nativeIOSShareTextFile,
+} from '../native/iosBridge.ts';
 
 /**
  * Exports a UTF-8 text file (CSV, encrypted JSON backup, HTML) reliably across both
@@ -16,6 +21,10 @@ export async function exportTextFile(params: {
 }): Promise<boolean> {
   if (isNativeAndroidApp()) {
     const ok = await nativeShareTextFile(params);
+    if (ok) return true;
+  }
+  if (isNativeIOSApp()) {
+    const ok = await nativeIOSShareTextFile(params);
     if (ok) return true;
   }
 
@@ -48,6 +57,19 @@ export async function exportPrintablePdfReport(params: {
     });
     if (printed) return true;
     return nativeShareTextFile({
+      fileName: params.fallbackFileName,
+      mimeType: 'text/html',
+      content: params.html,
+      dialogTitle: params.jobName,
+    });
+  }
+  if (isNativeIOSApp()) {
+    const printed = await nativeIOSPrintHtmlDocument({
+      jobName: params.jobName,
+      html: params.html,
+    });
+    if (printed) return true;
+    return nativeIOSShareTextFile({
       fileName: params.fallbackFileName,
       mimeType: 'text/html',
       content: params.html,
