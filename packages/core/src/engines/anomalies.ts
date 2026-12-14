@@ -1,6 +1,7 @@
 import type {
   AnomalyAlert,
   AnomalyConfig,
+  AppLanguage,
   Category,
   Transaction,
 } from '../types/index.ts';
@@ -49,16 +50,24 @@ export function detectSpendingAnomalies(params: {
   config: AnomalyConfig;
   dismissedIds?: string[];
   referenceDate?: Date;
+  locale?: AppLanguage;
+  categoryNameResolver?: (category: Category) => string;
 }): AnomalyAlert[] {
   const { transactions, categories, config, dismissedIds = [] } = params;
   if (!config.enabled) return [];
 
+  const isVi = params.locale === 'vi';
   const refDate = params.referenceDate ?? new Date();
   const refDayKey = toDayKey(refDate.toISOString());
   const refMonthKey = toMonthKey(refDate.toISOString());
   const dismissedSet = new Set(dismissedIds);
   const excludedSet = new Set(config.excludedCategoryIds);
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
+  const getCatName = (catId?: string, fallback?: string) => {
+    const cat = catId ? categoryMap.get(catId) : undefined;
+    if (!cat) return fallback ?? (isVi ? 'Chi tiêu' : 'Spending');
+    return params.categoryNameResolver ? params.categoryNameResolver(cat) : cat.name;
+  };
 
   const eligibleExpenses = transactions.filter(
     (t) =>
@@ -106,18 +115,26 @@ export function detectSpendingAnomalies(params: {
         id,
         type: 'daily_spike',
         severity: ratio >= 4 || zScore >= 3 ? 'high' : 'warning',
-        title: 'Unusual daily spending detected',
-        message: `You spent ${formatVND(refDayEntry.total)} today — ${ratio.toFixed(1)}× higher than your active-day average of ${formatVND(mean)}.`,
+        title: isVi ? 'Phát hiện chi tiêu trong ngày tăng đột biến' : 'Unusual daily spending detected',
+        message: isVi
+          ? `Bạn đã chi ${formatVND(refDayEntry.total)} hôm nay — cao gấp ${ratio.toFixed(1)}× mức trung bình ngày (${formatVND(mean)}).`
+          : `You spent ${formatVND(refDayEntry.total)} today — ${ratio.toFixed(1)}× higher than your active-day average of ${formatVND(mean)}.`,
         observedAmount: refDayEntry.total,
         baselineAmount: Math.round(mean),
         comparisonRatio: Number(ratio.toFixed(2)),
         relatedTransactionIds: refDayEntry.ids,
         detectedAt: refDate.toISOString(),
-        suggestedActions: [
-          'Review today’s transactions',
-          'Reclassify if any item is a reimbursable or transfer',
-          'Adjust daily anomaly threshold',
-        ],
+        suggestedActions: isVi
+          ? [
+              'Kiểm tra các giao dịch hôm nay',
+              'Đổi phân loại nếu có khoản hoàn ứng hoặc chuyển khoản',
+              'Điều chỉnh ngưỡng cảnh báo ngày',
+            ]
+          : [
+              'Review today’s transactions',
+              'Reclassify if any item is a reimbursable or transfer',
+              'Adjust daily anomaly threshold',
+            ],
         dismissed: dismissedSet.has(id),
       });
     }
@@ -129,26 +146,34 @@ export function detectSpendingAnomalies(params: {
     const txMs = new Date(tx.occurredAt).getTime();
     if (txMs < sevenDaysAgoMs || txMs > refDate.getTime() + 86_400_000) continue;
     if (tx.amount >= config.singleTxThreshold) {
-      const catName = tx.categoryId ? categoryMap.get(tx.categoryId)?.name ?? 'Spending' : 'Spending';
+      const catName = getCatName(tx.categoryId, isVi ? 'Chi tiêu' : 'Spending');
       const id = `anom_single_${tx.id}`;
       const ratio = tx.amount / Math.max(1, config.singleTxThreshold);
       alerts.push({
         id,
         type: 'single_large_tx',
         severity: tx.amount >= config.singleTxThreshold * 2 ? 'high' : 'warning',
-        title: `Large ${catName} transaction`,
-        message: `You spent ${formatVND(tx.amount)} at ${tx.merchant || 'a merchant'} (${catName}), exceeding your ${formatVND(config.singleTxThreshold)} alert threshold.`,
+        title: isVi ? `Giao dịch ${catName} giá trị lớn` : `Large ${catName} transaction`,
+        message: isVi
+          ? `Bạn đã chi ${formatVND(tx.amount)} tại ${tx.merchant || 'cửa hàng'} (${catName}), vượt ngưỡng cảnh báo ${formatVND(config.singleTxThreshold)}.`
+          : `You spent ${formatVND(tx.amount)} at ${tx.merchant || 'a merchant'} (${catName}), exceeding your ${formatVND(config.singleTxThreshold)} alert threshold.`,
         observedAmount: tx.amount,
         baselineAmount: config.singleTxThreshold,
         comparisonRatio: Number(ratio.toFixed(2)),
         relatedTransactionIds: [tx.id],
         categoryId: tx.categoryId,
         detectedAt: tx.occurredAt,
-        suggestedActions: [
-          'Verify merchant & receipt',
-          'Exclude this category if expected',
-          'Ignore this alert',
-        ],
+        suggestedActions: isVi
+          ? [
+              'Kiểm tra lại cửa hàng & hóa đơn',
+              'Loại trừ danh mục này nếu đây là khoản chi định kỳ',
+              'Bỏ qua cảnh báo này',
+            ]
+          : [
+              'Verify merchant & receipt',
+              'Exclude this category if expected',
+              'Ignore this alert',
+            ],
         dismissed: dismissedSet.has(id),
       });
     }
@@ -180,24 +205,31 @@ export function detectSpendingAnomalies(params: {
     const avgPrior = priorTotals.reduce((s, v) => s + v, 0) / priorTotals.length;
     const ratio = currentMonthData.total / Math.max(1, avgPrior);
     if (ratio >= config.categorySpikeMultiplier) {
-      const catName = categoryMap.get(catId)?.name ?? 'Category';
+      const catName = getCatName(catId, isVi ? 'Danh mục' : 'Category');
       const id = `anom_cat_${catId}_${refMonthKey}`;
       alerts.push({
         id,
         type: 'category_spike',
         severity: ratio >= 2.5 ? 'high' : 'warning',
-        title: `${catName} spending surge`,
-        message: `${catName} reached ${formatVND(currentMonthData.total)} this month — ${Math.round((ratio - 1) * 100)}% above your prior monthly average (${formatVND(avgPrior)}).`,
+        title: isVi ? `Chi tiêu ${catName} tăng vọt` : `${catName} spending surge`,
+        message: isVi
+          ? `${catName} đã đạt ${formatVND(currentMonthData.total)} tháng này — cao hơn ${Math.round((ratio - 1) * 100)}% so với trung bình các tháng trước (${formatVND(avgPrior)}).`
+          : `${catName} reached ${formatVND(currentMonthData.total)} this month — ${Math.round((ratio - 1) * 100)}% above your prior monthly average (${formatVND(avgPrior)}).`,
         observedAmount: currentMonthData.total,
         baselineAmount: Math.round(avgPrior),
         comparisonRatio: Number(ratio.toFixed(2)),
         relatedTransactionIds: currentMonthData.ids,
         categoryId: catId,
         detectedAt: refDate.toISOString(),
-        suggestedActions: [
-          `Set or tighten a ${catName} budget`,
-          'Inspect largest items in this category',
-        ],
+        suggestedActions: isVi
+          ? [
+              `Đặt hoặc siết chặt ngân sách cho ${catName}`,
+              'Kiểm tra các khoản chi lớn nhất trong danh mục',
+            ]
+          : [
+              `Set or tighten a ${catName} budget`,
+              'Inspect largest items in this category',
+            ],
         dismissed: dismissedSet.has(id),
       });
     }
@@ -231,17 +263,24 @@ export function detectSpendingAnomalies(params: {
         id,
         type: 'burst_activity',
         severity: 'warning',
-        title: 'Multiple rapid transactions detected',
-        message: `${cluster.length} expenses totaling ${formatVND(sum)} occurred within ${config.burstWindowMinutes} minutes.`,
+        title: isVi ? 'Phát hiện nhiều giao dịch liên tiếp' : 'Multiple rapid transactions detected',
+        message: isVi
+          ? `${cluster.length} khoản chi tổng cộng ${formatVND(sum)} phát sinh trong vòng ${config.burstWindowMinutes} phút.`
+          : `${cluster.length} expenses totaling ${formatVND(sum)} occurred within ${config.burstWindowMinutes} minutes.`,
         observedAmount: sum,
         baselineAmount: config.burstMinTotal,
         comparisonRatio: Number((sum / Math.max(1, config.burstMinTotal)).toFixed(2)),
         relatedTransactionIds: cluster.map((t) => t.id),
         detectedAt: cluster[cluster.length - 1].occurredAt,
-        suggestedActions: [
-          'Check for accidental duplicate charges',
-          'Confirm all transactions belong to you',
-        ],
+        suggestedActions: isVi
+          ? [
+              'Kiểm tra xem có bị trừ tiền trùng lặp không',
+              'Xác nhận tất cả giao dịch đều do bạn thực hiện',
+            ]
+          : [
+              'Check for accidental duplicate charges',
+              'Confirm all transactions belong to you',
+            ],
         dismissed: dismissedSet.has(id),
       });
       break; // Emit at most one active burst alert to avoid notification fatigue

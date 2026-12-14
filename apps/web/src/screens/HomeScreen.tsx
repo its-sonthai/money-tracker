@@ -67,7 +67,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   } = useMoneyTracker();
 
   const activeTransactions = state.transactions.filter((tx) => !tx.deletedAt);
-  const isCompletelyEmpty = activeTransactions.length === 0 && state.accounts.length === 0;
 
   const todayKey = toDayKey(new Date().toISOString());
   const spentToday = activeTransactions
@@ -225,7 +224,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
                 <p className="text-[11px] text-[var(--text-tertiary)] mt-1 tabular-nums truncate">
                   {t.savingsRate}:{' '}
-                  <strong className="text-[var(--text-primary)]">
+                  <strong
+                    className={
+                      !isBalanceHidden && currentMonthReport.savingsRate < 0
+                        ? 'text-rose-500'
+                        : 'text-[var(--text-primary)]'
+                    }
+                  >
                     {isBalanceHidden ? '***' : `${currentMonthReport.savingsRate}%`}
                   </strong>
                 </p>
@@ -282,6 +287,59 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </div>
 
+      {/* PER-ACCOUNT WALLETS STRIP (Instant individual balance visibility on Dashboard) */}
+      {netWorth.accounts.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
+              {t.accountsSection} ({netWorth.accounts.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="text-xs font-medium text-emerald-500 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+            >
+              {t.manage} <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex gap-2.5 overflow-x-auto pb-1 -mx-1 px-1">
+            {netWorth.accounts.map(({ account, computedBalance }) => (
+              <button
+                key={account.id}
+                type="button"
+                onClick={() => onNavigate('transactions')}
+                className="surface-card rounded-2xl px-3.5 py-3 min-w-[152px] sm:min-w-[172px] shrink-0 text-left hover:border-emerald-500/35 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: account.color || '#10B981' }}
+                  />
+                  <span className="text-xs font-semibold truncate">{account.name}</span>
+                </div>
+                <div
+                  className={`text-sm font-bold tabular-nums mt-1.5 truncate ${
+                    !isBalanceHidden && computedBalance < 0
+                      ? 'text-rose-500'
+                      : 'text-[var(--text-primary)]'
+                  }`}
+                >
+                  {formatMoney(computedBalance, { compact: false, maskStyle: 'standard' })}
+                </div>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="rounded-2xl border border-dashed border-[var(--border-hairline)] hover:border-emerald-500/40 px-4 py-3 min-w-[120px] shrink-0 flex flex-col items-center justify-center gap-1 text-xs font-semibold text-[var(--text-secondary)] hover:text-emerald-500 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t.addAccount}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* CLEAN EMPTY STATE WHEN USER HAS ZERO TRANSACTIONS */}
       {activeTransactions.length === 0 ? (
         <div className="surface-card rounded-3xl p-7 sm:p-9 text-center space-y-4">
@@ -300,15 +358,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               <Plus className="w-4 h-4" /> {t.addFirstTransaction.replace(/^\+\s*/, '')}
             </button>
-            {isCompletelyEmpty && (
-              <button
-                type="button"
-                onClick={() => onNavigate('settings')}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-2xl surface-subtle text-xs font-semibold hover:border-emerald-500/40 transition-colors cursor-pointer"
-              >
-                {t.addFirstAccount}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-2xl surface-subtle text-xs font-semibold hover:border-emerald-500/40 transition-colors cursor-pointer"
+            >
+              {t.addFirstAccount}
+            </button>
           </div>
         </div>
       ) : (

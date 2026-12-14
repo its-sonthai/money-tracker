@@ -222,6 +222,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     setTimeout(() => setClientIdSaved(false), 2000);
   };
 
+  const formatSignedNumericInput = (raw: string): string => {
+    const trimmed = raw.trim();
+    const isNeg = trimmed.startsWith('-');
+    const digits = trimmed.replace(/[^0-9]/g, '').slice(0, 15);
+    if (!digits) return isNeg ? '-' : '';
+    const num = Number.parseInt(digits, 10);
+    return `${isNeg ? '-' : ''}${num.toLocaleString('en-US')}`;
+  };
+
   const handleCreateAccount = (e: React.FormEvent) => {
     e.preventDefault();
     if (!accName.trim()) return;
@@ -735,7 +744,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
             return (
               <div
                 key={app.bankCode}
-                className="rounded-2xl surface-subtle px-3.5 py-2.5 flex items-center justify-between gap-2"
+                className="rounded-2xl surface-subtle px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span
@@ -846,8 +855,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
             <div className="flex gap-2">
               <input
                 type="text"
-                value={accOpening}
-                onChange={(e) => setAccOpening(e.target.value)}
+                inputMode="numeric"
+                value={formatSignedNumericInput(accOpening)}
+                onChange={(e) => setAccOpening(e.target.value.replace(/[^0-9-]/g, ''))}
                 placeholder={t.openingBalancePlaceholder}
                 className="w-full rounded-xl px-3 py-2 text-xs tabular-nums bg-[var(--bg-surface)] border border-[var(--border-hairline)]"
               />
@@ -887,7 +897,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
                         <input
                           type="text"
                           inputMode="numeric"
-                          value={editAccOpening}
+                          value={formatSignedNumericInput(editAccOpening)}
                           onChange={(e) => setEditAccOpening(e.target.value.replace(/[^0-9-]/g, ''))}
                           className="w-full rounded-lg px-2.5 py-1.5 text-xs tabular-nums bg-[var(--bg-surface)] border border-[var(--border-hairline)] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                         />

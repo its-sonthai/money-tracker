@@ -1,5 +1,6 @@
 import type {
   Account,
+  AppLanguage,
   Budget,
   BudgetEvaluation,
   Category,
@@ -92,13 +93,19 @@ function getPreviousMonthKey(monthKey: string): string {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function formatMonthLabel(monthKey: string): string {
+function formatMonthLabel(monthKey: string, locale: AppLanguage = 'en'): string {
   const [y, m] = monthKey.split('-').map((n) => Number.parseInt(n, 10));
+  if (locale === 'vi') {
+    return `Tháng ${m}, ${y}`;
+  }
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 }
 
-function formatShortMonth(monthKey: string): string {
+function formatShortMonth(monthKey: string, locale: AppLanguage = 'en'): string {
   const [y, m] = monthKey.split('-').map((n) => Number.parseInt(n, 10));
+  if (locale === 'vi') {
+    return `T${m}`;
+  }
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short' });
 }
 
@@ -166,8 +173,16 @@ export function generateMonthlyReport(params: {
   transactions: Transaction[];
   categories: Category[];
   budgets: Budget[];
+  locale?: AppLanguage;
+  categoryNameResolver?: (category: Category) => string;
 }): MonthlyFinancialReport {
   const { monthKey, accounts, transactions, categories, budgets } = params;
+  const locale: AppLanguage = params.locale ?? 'en';
+  const isVi = locale === 'vi';
+  const resolveCatName = (cat?: Category): string => {
+    if (!cat) return isVi ? 'Khác' : 'Other';
+    return params.categoryNameResolver ? params.categoryNameResolver(cat) : cat.name;
+  };
   const previousMonthKey = getPreviousMonthKey(monthKey);
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
 
@@ -281,7 +296,7 @@ export function generateMonthlyReport(params: {
           prevAmt > 0 ? Number((((data.amount - prevAmt) / prevAmt) * 100).toFixed(1)) : null;
         return {
           categoryId,
-          categoryName: cat?.name ?? 'Other',
+          categoryName: resolveCatName(cat),
           color: cat?.color ?? '#64748B',
           icon: cat?.icon ?? 'circle-ellipsis',
           amount: data.amount,
@@ -307,7 +322,7 @@ export function generateMonthlyReport(params: {
   const weeklyTrends: WeeklySpendPoint[] = [0, 1, 2, 3, 4].map((w) => {
     const slice = dailyTrends.slice(w * 7, Math.min(daysInMonth, (w + 1) * 7));
     return {
-      weekLabel: `Week ${w + 1}`,
+      weekLabel: isVi ? `Tuần ${w + 1}` : `Week ${w + 1}`,
       expense: slice.reduce((s, d) => s + d.expense, 0),
       income: slice.reduce((s, d) => s + d.income, 0),
     };
@@ -331,7 +346,7 @@ export function generateMonthlyReport(params: {
     }
     monthlyComparisons.push({
       monthKey: mk,
-      label: formatShortMonth(mk),
+      label: formatShortMonth(mk, locale),
       income: inc,
       expense: exp,
       netCashFlow: inc - exp,
@@ -347,19 +362,30 @@ export function generateMonthlyReport(params: {
 
   const mostExpensiveCategory = expenseBreakdown[0] ?? null;
 
-  const budgetRefDate = new Date(year, month - 1, Math.min(daysInMonth, new Date().getDate()));
+  // Use monthEnd for completed past months so budget projections reflect full-month actuals
+  const todayMonthKey = toMonthKey(new Date().toISOString());
+  const budgetRefDate =
+    monthKey < todayMonthKey
+      ? monthEnd
+      : monthKey > todayMonthKey
+        ? monthStart
+        : new Date();
   const budgetPerformance = evaluateAllBudgets(budgets, transactions, budgetRefDate);
   const exceededBudgets = budgetPerformance.filter((b) => b.status === 'exceeded');
 
-  // 100% Data-Derived Financial Insights
+  // 100% Data-Derived Financial Insights (localized for vi & en)
   const insights: FinancialInsight[] = [];
   if (expenseChangePercent !== null) {
-    const dir = expenseChangePercent >= 0 ? 'increased' : 'decreased';
+    const prevShort = formatShortMonth(previousMonthKey, locale);
     insights.push({
       id: 'ins_mom_total',
       tone: expenseChangePercent > 10 ? 'attention' : expenseChangePercent < 0 ? 'positive' : 'neutral',
-      title: `Spending ${dir} ${Math.abs(expenseChangePercent)}% vs ${formatShortMonth(previousMonthKey)}`,
-      detail: `Total expenses are ${formatVND(totalExpenses)} compared to ${formatVND(previousMonthExpenses)} in ${formatShortMonth(previousMonthKey)}.`,
+      title: isVi
+        ? `Chi tiêu ${expenseChangePercent >= 0 ? 'tăng' : 'giảm'} ${Math.abs(expenseChangePercent)}% so với ${prevShort}`
+        : `Spending ${expenseChangePercent >= 0 ? 'increased' : 'decreased'} ${Math.abs(expenseChangePercent)}% vs ${prevShort}`,
+      detail: isVi
+        ? `Tổng chi tiêu là ${formatVND(totalExpenses)} so với ${formatVND(previousMonthExpenses)} trong ${prevShort}.`
+        : `Total expenses are ${formatVND(totalExpenses)} compared to ${formatVND(previousMonthExpenses)} in ${prevShort}.`,
     });
   }
 
@@ -367,8 +393,12 @@ export function generateMonthlyReport(params: {
     insights.push({
       id: 'ins_top_cat',
       tone: 'neutral',
-      title: `${mostExpensiveCategory.categoryName} accounts for ${mostExpensiveCategory.percentage}% of expenses`,
-      detail: `You spent ${formatVND(mostExpensiveCategory.amount)} across ${mostExpensiveCategory.transactionCount} transaction${mostExpensiveCategory.transactionCount > 1 ? 's' : ''}.`,
+      title: isVi
+        ? `${mostExpensiveCategory.categoryName} chiếm ${mostExpensiveCategory.percentage}% tổng chi tiêu`
+        : `${mostExpensiveCategory.categoryName} accounts for ${mostExpensiveCategory.percentage}% of expenses`,
+      detail: isVi
+        ? `Bạn đã chi ${formatVND(mostExpensiveCategory.amount)} qua ${mostExpensiveCategory.transactionCount} giao dịch.`
+        : `You spent ${formatVND(mostExpensiveCategory.amount)} across ${mostExpensiveCategory.transactionCount} transaction${mostExpensiveCategory.transactionCount > 1 ? 's' : ''}.`,
     });
   }
 
@@ -379,8 +409,12 @@ export function generateMonthlyReport(params: {
     insights.push({
       id: 'ins_rising_cat',
       tone: 'attention',
-      title: `${risingCat.categoryName} rose ${risingCat.changePercent}% vs last month`,
-      detail: `Up from ${formatVND(risingCat.previousMonthAmount)} to ${formatVND(risingCat.amount)}.`,
+      title: isVi
+        ? `${risingCat.categoryName} tăng ${risingCat.changePercent}% so với tháng trước`
+        : `${risingCat.categoryName} rose ${risingCat.changePercent}% vs last month`,
+      detail: isVi
+        ? `Tăng từ ${formatVND(risingCat.previousMonthAmount)} lên ${formatVND(risingCat.amount)}.`
+        : `Up from ${formatVND(risingCat.previousMonthAmount)} to ${formatVND(risingCat.amount)}.`,
     });
   }
 
@@ -388,11 +422,16 @@ export function generateMonthlyReport(params: {
     insights.push({
       id: 'ins_savings_rate',
       tone: savingsRateDeltaPoints > 0 ? 'positive' : 'attention',
-      title:
-        savingsRateDeltaPoints > 0
+      title: isVi
+        ? savingsRateDeltaPoints > 0
+          ? `Tỷ lệ tiết kiệm tăng ${savingsRateDeltaPoints} điểm phần trăm`
+          : `Tỷ lệ tiết kiệm giảm ${Math.abs(savingsRateDeltaPoints)} điểm phần trăm`
+        : savingsRateDeltaPoints > 0
           ? `Savings rate improved by ${savingsRateDeltaPoints} percentage points`
           : `Savings rate dropped by ${Math.abs(savingsRateDeltaPoints)} percentage points`,
-      detail: `Current savings rate is ${savingsRate}% (${formatVND(netCashFlow)} net cash flow).`,
+      detail: isVi
+        ? `Tỷ lệ tiết kiệm hiện tại là ${savingsRate}% (dòng tiền ròng ${formatVND(netCashFlow, { signed: true })}).`
+        : `Current savings rate is ${savingsRate}% (${formatVND(netCashFlow)} net cash flow).`,
     });
   }
 
@@ -401,14 +440,18 @@ export function generateMonthlyReport(params: {
     insights.push({
       id: 'ins_budget_rem',
       tone: activeCategoryBudget.status === 'warning' ? 'attention' : 'positive',
-      title: `${formatVND(activeCategoryBudget.remaining)} remaining in ${activeCategoryBudget.budget.name}`,
-      detail: `${activeCategoryBudget.percentUsed}% used so far (${formatVND(activeCategoryBudget.spent)} / ${formatVND(activeCategoryBudget.budget.amountLimit)}).`,
+      title: isVi
+        ? `Còn lại ${formatVND(activeCategoryBudget.remaining)} trong "${activeCategoryBudget.budget.name}"`
+        : `${formatVND(activeCategoryBudget.remaining)} remaining in ${activeCategoryBudget.budget.name}`,
+      detail: isVi
+        ? `Đã dùng ${activeCategoryBudget.percentUsed}% (${formatVND(activeCategoryBudget.spent)} / ${formatVND(activeCategoryBudget.budget.amountLimit)}).`
+        : `${activeCategoryBudget.percentUsed}% used so far (${formatVND(activeCategoryBudget.spent)} / ${formatVND(activeCategoryBudget.budget.amountLimit)}).`,
     });
   }
 
   return {
     monthKey,
-    monthLabel: formatMonthLabel(monthKey),
+    monthLabel: formatMonthLabel(monthKey, locale),
     previousMonthKey,
     openingBalance,
     totalIncome,
@@ -446,9 +489,12 @@ export function exportTransactionsToCsv(
   const accMap = new Map(accounts.map((a) => [a.id, a.name]));
   const catMap = new Map(categories.map((c) => [c.id, c.name]));
 
-  const esc = (v: string | number | undefined) => {
-    const s = String(v ?? '');
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const esc = (v: string | number | undefined, neutralizeFormula = false) => {
+    let s = String(v ?? '');
+    if (neutralizeFormula && /^[=+\-@\t\r]/.test(s)) {
+      s = `'${s}`;
+    }
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
 
   const headers = [
@@ -476,16 +522,16 @@ export function exportTransactionsToCsv(
     lines.push(
       [
         esc(tx.occurredAt),
-        esc(accMap.get(tx.accountId) ?? tx.accountId),
+        esc(accMap.get(tx.accountId) ?? tx.accountId, true),
         esc(tx.kind),
         esc(tx.direction),
-        esc(tx.direction === 'inflow' ? tx.amount : -tx.amount),
+        esc(tx.direction === 'inflow' ? tx.amount : -tx.amount, false),
         esc(tx.currency),
-        esc(tx.categoryId ? catMap.get(tx.categoryId) ?? tx.categoryId : 'Uncategorized'),
-        esc(tx.merchant),
-        esc(tx.note),
-        esc(tx.tags.join(';')),
-        esc(tx.referenceId ?? ''),
+        esc(tx.categoryId ? catMap.get(tx.categoryId) ?? tx.categoryId : 'Uncategorized', true),
+        esc(tx.merchant, true),
+        esc(tx.note, true),
+        esc(tx.tags.join(';'), true),
+        esc(tx.referenceId ?? '', true),
         esc(tx.source),
         esc(tx.categoryStatus),
       ].join(',')
@@ -507,7 +553,11 @@ function escapeHtml(raw: string): string {
 /**
  * Generates clean, self-contained HTML formatted for browser Save-as-PDF / Print export.
  */
-export function buildPrintableMonthlyReportHtml(report: MonthlyFinancialReport): string {
+export function buildPrintableMonthlyReportHtml(
+  report: MonthlyFinancialReport,
+  locale: AppLanguage = 'en'
+): string {
+  const isVi = locale === 'vi';
   const expRows = report.expenseBreakdown
     .map(
       (item) => `
@@ -537,10 +587,10 @@ export function buildPrintableMonthlyReportHtml(report: MonthlyFinancialReport):
     .join('');
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${isVi ? 'vi' : 'en'}">
 <head>
   <meta charset="UTF-8" />
-  <title>Money Tracker — Monthly Report (${escapeHtml(report.monthLabel)})</title>
+  <title>Money Tracker — ${isVi ? 'Báo cáo tháng' : 'Monthly Report'} (${escapeHtml(report.monthLabel)})</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; color: #0f172a; margin: 36px; line-height: 1.5; }
     h1 { font-size: 24px; margin: 0 0 4px; }
@@ -559,29 +609,29 @@ export function buildPrintableMonthlyReportHtml(report: MonthlyFinancialReport):
   </style>
 </head>
 <body>
-  <h1>Money Tracker — Monthly Financial Report</h1>
-  <div class="sub">${escapeHtml(report.monthLabel)} • Generated locally from verified ledger entries</div>
+  <h1>Money Tracker — ${isVi ? 'Báo cáo tài chính tháng' : 'Monthly Financial Report'}</h1>
+  <div class="sub">${escapeHtml(report.monthLabel)} • ${isVi ? 'Tạo cục bộ từ sổ giao dịch đã xác thực' : 'Generated locally from verified ledger entries'}</div>
   <div class="grid">
-    <div class="card"><div class="label">Opening Balance</div><div class="value">${formatVND(report.openingBalance)}</div></div>
-    <div class="card"><div class="label">Total Income</div><div class="value" style="color:#059669">${formatVND(report.totalIncome)}</div></div>
-    <div class="card"><div class="label">Total Expenses</div><div class="value" style="color:#dc2626">${formatVND(report.totalExpenses)}</div></div>
-    <div class="card"><div class="label">Net Cash Flow</div><div class="value">${formatVND(report.netCashFlow, { signed: true })}</div></div>
-    <div class="card"><div class="label">Closing Balance</div><div class="value">${formatVND(report.closingBalance)}</div></div>
-    <div class="card"><div class="label">Savings Rate</div><div class="value">${report.savingsRate}%</div></div>
+    <div class="card"><div class="label">${isVi ? 'Số dư đầu kỳ' : 'Opening Balance'}</div><div class="value">${formatVND(report.openingBalance)}</div></div>
+    <div class="card"><div class="label">${isVi ? 'Tổng thu nhập' : 'Total Income'}</div><div class="value" style="color:#059669">${formatVND(report.totalIncome)}</div></div>
+    <div class="card"><div class="label">${isVi ? 'Tổng chi tiêu' : 'Total Expenses'}</div><div class="value" style="color:#dc2626">${formatVND(report.totalExpenses)}</div></div>
+    <div class="card"><div class="label">${isVi ? 'Dòng tiền ròng' : 'Net Cash Flow'}</div><div class="value">${formatVND(report.netCashFlow, { signed: true })}</div></div>
+    <div class="card"><div class="label">${isVi ? 'Số dư cuối kỳ' : 'Closing Balance'}</div><div class="value">${formatVND(report.closingBalance)}</div></div>
+    <div class="card"><div class="label">${isVi ? 'Tỷ lệ tiết kiệm' : 'Savings Rate'}</div><div class="value">${report.savingsRate}%</div></div>
   </div>
-  <h2>Expense Breakdown</h2>
+  <h2>${isVi ? 'Cơ cấu chi tiêu' : 'Expense Breakdown'}</h2>
   <table>
-    <thead><tr><th>Category</th><th style="text-align:right">Amount</th><th style="text-align:right">Share</th><th style="text-align:right">vs Prev Month</th></tr></thead>
-    <tbody>${expRows || '<tr><td colspan="4">No expenses recorded this month.</td></tr>'}</tbody>
+    <thead><tr><th>${isVi ? 'Danh mục' : 'Category'}</th><th style="text-align:right">${isVi ? 'Số tiền' : 'Amount'}</th><th style="text-align:right">${isVi ? 'Tỷ trọng' : 'Share'}</th><th style="text-align:right">${isVi ? 'So tháng trước' : 'vs Prev Month'}</th></tr></thead>
+    <tbody>${expRows || `<tr><td colspan="4">${isVi ? 'Chưa có khoản chi nào trong tháng này.' : 'No expenses recorded this month.'}</td></tr>`}</tbody>
   </table>
-  <h2>Budget Performance</h2>
+  <h2>${isVi ? 'Hiệu suất ngân sách' : 'Budget Performance'}</h2>
   <table>
-    <thead><tr><th>Budget</th><th style="text-align:right">Limit</th><th style="text-align:right">Actual</th><th style="text-align:right">Used</th></tr></thead>
-    <tbody>${budgetRows || '<tr><td colspan="4">No budgets configured.</td></tr>'}</tbody>
+    <thead><tr><th>${isVi ? 'Ngân sách' : 'Budget'}</th><th style="text-align:right">${isVi ? 'Hạn mức' : 'Limit'}</th><th style="text-align:right">${isVi ? 'Thực chi' : 'Actual'}</th><th style="text-align:right">${isVi ? 'Đã dùng' : 'Used'}</th></tr></thead>
+    <tbody>${budgetRows || `<tr><td colspan="4">${isVi ? 'Chưa thiết lập ngân sách nào.' : 'No budgets configured.'}</td></tr>`}</tbody>
   </table>
-  <h2>Data-Driven Insights</h2>
-  <ul>${insightItems || '<li>Record additional transactions to generate month-over-month insights.</li>'}</ul>
-  <div class="footer">Money Tracker • Exported locally on ${new Date().toLocaleString()} • Internal transfers are excluded from income/expense totals.</div>
+  <h2>${isVi ? 'Nhận xét từ dữ liệu' : 'Data-Driven Insights'}</h2>
+  <ul>${insightItems || `<li>${isVi ? 'Ghi nhận thêm giao dịch để hệ thống tự động phân tích xu hướng.' : 'Record additional transactions to generate month-over-month insights.'}</li>`}</ul>
+  <div class="footer">Money Tracker • ${isVi ? 'Xuất cục bộ lúc' : 'Exported locally on'} ${new Date().toLocaleString(isVi ? 'vi-VN' : 'en-US')} • ${isVi ? 'Chuyển khoản nội bộ được loại trừ khỏi tổng thu/chi.' : 'Internal transfers are excluded from income/expense totals.'}</div>
 </body>
 </html>`;
 }

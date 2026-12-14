@@ -9,11 +9,16 @@ import {
   List,
   Paperclip,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   groupTransactionsForDisplay,
+  isCountableExpense,
+  isCountableIncome,
+  normalizeText,
   ONE_TAP_QUICK_CATEGORY_IDS,
   toDayKey,
   toMonthKey,
@@ -59,8 +64,16 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
     [state.transactions]
   );
 
+  const categoryNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of state.categories) {
+      map.set(c.id, normalizeText(`${c.name} ${catLabel(c)}`));
+    }
+    return map;
+  }, [state.categories, catLabel]);
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const qNorm = normalizeText(search);
     const now = new Date();
     const todayKey = toDayKey(now.toISOString());
     const thisMonthKey = toMonthKey(now.toISOString());
@@ -92,12 +105,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         return true;
       })
       .filter((tx) => {
-        if (!q) return true;
+        if (!qNorm) return true;
+        const catText = tx.categoryId ? categoryNameMap.get(tx.categoryId) ?? '' : '';
         return (
-          tx.merchant.toLowerCase().includes(q) ||
-          tx.rawDescription.toLowerCase().includes(q) ||
-          tx.note.toLowerCase().includes(q) ||
-          tx.tags.some((tag) => tag.toLowerCase().includes(q))
+          normalizeText(tx.merchant).includes(qNorm) ||
+          normalizeText(tx.rawDescription).includes(qNorm) ||
+          normalizeText(tx.note).includes(qNorm) ||
+          catText.includes(qNorm) ||
+          tx.tags.some((tag) => normalizeText(tag).includes(qNorm))
         );
       })
       .sort((a, b) => {
@@ -112,7 +127,32 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
         }
         return new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime();
       });
-  }, [allActive, subTab, accountFilter, categoryFilter, dateRange, sortBy, search]);
+  }, [allActive, subTab, accountFilter, categoryFilter, dateRange, sortBy, search, categoryNameMap]);
+
+  const hasActiveFilters =
+    search.trim().length > 0 ||
+    accountFilter !== 'all' ||
+    categoryFilter !== 'all' ||
+    dateRange !== 'all' ||
+    subTab !== 'all';
+
+  const filteredTotals = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    for (const tx of filtered) {
+      if (isCountableIncome(tx)) income += tx.amount;
+      else if (isCountableExpense(tx)) expense += tx.amount;
+    }
+    return { income, expense, count: filtered.length };
+  }, [filtered]);
+
+  const resetFilters = () => {
+    setSearch('');
+    setAccountFilter('all');
+    setCategoryFilter('all');
+    setDateRange('all');
+    setSubTab('all');
+  };
 
   const displayItems = useMemo(() => {
     if (!groupedMode || sortBy !== 'newest') {
@@ -325,8 +365,18 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t.searchPlaceholder}
-              className="w-full pl-9 pr-3 py-2 rounded-xl text-xs surface-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+              className="w-full pl-9 pr-8 py-2 rounded-xl text-xs surface-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
             />
+            {search.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label={t.clear}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <div className="sm:col-span-3">
             <AppSelect
@@ -394,6 +444,37 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
             />
           </div>
         </div>
+
+        {/* Active Filter Summary Bar */}
+        {allActive.length > 0 && (
+          <div className="pt-2.5 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--text-secondary)]">
+              <span className="font-semibold text-[var(--text-primary)]">
+                {filteredTotals.count} {lang === 'vi' ? 'giao dịch' : 'txns'}
+              </span>
+              {filteredTotals.income > 0 && (
+                <span className="text-emerald-500 font-semibold">
+                  +{formatMoney(filteredTotals.income, { compact: true, maskStyle: 'short' })}
+                </span>
+              )}
+              {filteredTotals.expense > 0 && (
+                <span className="text-rose-500 font-semibold">
+                  -{formatMoney(filteredTotals.expense, { compact: true, maskStyle: 'short' })}
+                </span>
+              )}
+            </div>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 text-emerald-500 hover:underline font-semibold cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                {lang === 'vi' ? 'Đặt lại bộ lọc' : 'Reset filters'}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Ledger List or Clean Empty State */}

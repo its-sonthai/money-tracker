@@ -25,6 +25,7 @@ import {
   isLegacyPasscodeHash,
   isValidCloudSnapshot,
   mergeCloudAndLocalState,
+  normalizeText,
   parseBankNotification,
   suggestCategory,
   toMonthKey,
@@ -93,6 +94,12 @@ export interface SimulationOutcome {
   status: 'created' | 'duplicate' | 'blocked_sensitive' | 'ignored_not_allowlisted' | 'ignored_non_transaction';
   message: string;
   transaction?: Transaction;
+}
+
+export interface UndoDeleteBanner {
+  transactionId: string;
+  label: string;
+  isTransferPair: boolean;
 }
 
 interface MoneyTrackerContextValue {
@@ -190,6 +197,9 @@ interface MoneyTrackerContextValue {
 
   attachReceipt: (transactionId: string, attachment: Omit<TransactionAttachment, 'id' | 'createdAt'>) => void;
   deleteTransaction: (transactionId: string) => void;
+  restoreTransaction: (transactionId: string) => void;
+  undoDeleteBanner: UndoDeleteBanner | null;
+  dismissUndoDelete: () => void;
 
   simulateBankNotification: (notification: RawBankNotification) => SimulationOutcome;
   importCsvTransactions: (params: {
@@ -200,6 +210,8 @@ interface MoneyTrackerContextValue {
       direction: TransactionDirection;
       description: string;
       referenceId?: string;
+      categoryHint?: string;
+      kindHint?: TransactionKind;
     }[];
   }) => { imported: number; skippedDuplicates: number };
 
@@ -360,8 +372,17 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [activeToast, setActiveToast] = useState<ActiveOneTapToast | null>(null);
   const [cloudBanner, setCloudBanner] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [undoDeleteBanner, setUndoDeleteBanner] = useState<UndoDeleteBanner | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const dismissCloudBanner = useCallback(() => setCloudBanner(null), []);
   const dismissStorageWarning = useCallback(() => setStorageWarning(null), []);
+  const dismissUndoDelete = useCallback(() => {
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setUndoDeleteBanner(null);
+  }, []);
 
   // Track real-time OS Dark/Light preference (Web matchMedia + Native Android uiMode)
   const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>(() => {
@@ -892,10 +913,22 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const addManualTransaction = useCallback<MoneyTrackerContextValue['addManualTransaction']>(
     (params) => {
+      const safeAmount = Math.round(params.amount);
+      if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+        return {
+          ok: false,
+          duplicateReason:
+            state.language === 'vi'
+              ? 'Số tiền phải lớn hơn 0 VND.'
+              : 'Amount must be greater than 0 VND.',
+        };
+      }
+
       const now = new Date().toISOString();
+      const activeAccounts = state.accounts.filter((a) => !a.isArchived);
       const existingAcc = params.accountId
-        ? state.accounts.find((a) => a.id === params.accountId)
-        : state.accounts[0];
+        ? activeAccounts.find((a) => a.id === params.accountId)
+        : activeAccounts[0];
 
       const autoCreatedAccount = existingAcc ? null : makeDefaultCashWallet(state.language);
       const resolvedAccountId = existingAcc?.id ?? autoCreatedAccount!.id;
@@ -905,7 +938,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
         {
           accountId: resolvedAccountId,
           direction: params.direction,
-          amount: params.amount,
+          amount: safeAmount,
           occurredAt: params.occurredAt,
           rawDescription: rawDesc,
           referenceId: params.referenceId,
@@ -921,7 +954,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
         accountId: resolvedAccountId,
         kind: params.kind,
         direction: params.direction,
-        amount: Math.round(params.amount),
+        amount: safeAmount,
         currency: 'VND',
         occurredAt: params.occurredAt,
         merchant: params.merchant.trim() || (state.language === 'vi' ? 'Giao dịch' : 'Transaction'),
@@ -937,7 +970,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
         fingerprint: buildTransactionFingerprint({
           accountId: resolvedAccountId,
           direction: params.direction,
-          amount: params.amount,
+          amount: safeAmount,
           occurredAt: params.occurredAt,
           rawDescription: rawDesc,
           referenceId: params.referenceId,
@@ -1065,17 +1098,51 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const target = prev.transactions.find((t) => t.id === transactionId);
         if (!target) return prev;
 
+        const isLinkedTransfer = Boolean(target.transferGroupId);
+        const nextKind: TransactionKind = isLinkedTransfer
+          ? target.kind
+          : patch.kind ?? target.kind;
+
+        // Keep direction strictly synchronized with accounting kind to prevent phantom balance/report drift
+        let nextDirection: TransactionDirection = target.direction;
+        if (!isLinkedTransfer && patch.kind && patch.kind !== target.kind) {
+          if (patch.kind === 'income' || patch.kind === 'refund') {
+            nextDirection = 'inflow';
+          } else if (
+            patch.kind === 'expense' ||
+            patch.kind === 'external_transfer' ||
+            patch.kind === 'credit_card_payment' ||
+            patch.kind === 'cash_withdrawal'
+          ) {
+            nextDirection = 'outflow';
+          }
+        }
+
         const normalizedPatch = {
           ...patch,
-          ...(typeof patch.amount === 'number'
+          ...(typeof patch.amount === 'number' && Number.isFinite(patch.amount)
             ? { amount: Math.max(1, Math.round(patch.amount)) }
             : {}),
+          kind: nextKind,
+          direction: nextDirection,
+          ...(isLinkedTransfer ? { accountId: target.accountId } : {}),
         };
 
-        const updated: Transaction = {
+        const mergedTx: Transaction = {
           ...target,
           ...normalizedPatch,
           updatedAt: now,
+        };
+        const updated: Transaction = {
+          ...mergedTx,
+          fingerprint: buildTransactionFingerprint({
+            accountId: mergedTx.accountId,
+            direction: mergedTx.direction,
+            amount: mergedTx.amount,
+            occurredAt: mergedTx.occurredAt,
+            rawDescription: mergedTx.rawDescription,
+            referenceId: mergedTx.referenceId,
+          }),
         };
 
         let nextRules = prev.rules;
@@ -1101,9 +1168,9 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
           ...prev,
           transactions: prev.transactions.map((t) => {
             if (t.id === transactionId) return updated;
-            // Keep linked internal transfer leg synchronized on amount & timestamp edits
+            // Keep linked internal transfer leg synchronized on amount, timestamp & note edits
             if (target.transferGroupId && t.transferGroupId === target.transferGroupId) {
-              return {
+              const syncedLeg: Transaction = {
                 ...t,
                 ...(typeof normalizedPatch.amount === 'number'
                   ? { amount: normalizedPatch.amount }
@@ -1111,6 +1178,17 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 ...(normalizedPatch.occurredAt ? { occurredAt: normalizedPatch.occurredAt } : {}),
                 ...(normalizedPatch.note !== undefined ? { note: normalizedPatch.note } : {}),
                 updatedAt: now,
+              };
+              return {
+                ...syncedLeg,
+                fingerprint: buildTransactionFingerprint({
+                  accountId: syncedLeg.accountId,
+                  direction: syncedLeg.direction,
+                  amount: syncedLeg.amount,
+                  occurredAt: syncedLeg.occurredAt,
+                  rawDescription: syncedLeg.rawDescription,
+                  referenceId: syncedLeg.referenceId,
+                }),
               };
             }
             return t;
@@ -1143,6 +1221,9 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   const deleteTransaction = useCallback((transactionId: string) => {
+    const existingTarget = stateRef.current.transactions.find((t) => t.id === transactionId);
+    if (!existingTarget) return;
+
     setState((prev) => {
       const target = prev.transactions.find((t) => t.id === transactionId);
       if (!target) return prev;
@@ -1164,7 +1245,45 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
         ),
       };
     });
+
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    setUndoDeleteBanner({
+      transactionId: existingTarget.id,
+      label: existingTarget.merchant,
+      isTransferPair: Boolean(existingTarget.transferGroupId),
+    });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoDeleteBanner(null);
+      undoTimerRef.current = null;
+    }, 6000);
   }, []);
+
+  const restoreTransaction = useCallback((transactionId: string) => {
+    setState((prev) => {
+      const target = prev.transactions.find((t) => t.id === transactionId);
+      if (!target) return prev;
+      const now = new Date().toISOString();
+      return {
+        ...prev,
+        transactions: prev.transactions.map((t) => {
+          const match =
+            t.id === transactionId ||
+            (target.transferGroupId && t.transferGroupId === target.transferGroupId);
+          return match ? { ...t, deletedAt: undefined, updatedAt: now } : t;
+        }),
+        auditLogs: appendAudit(
+          prev,
+          'TRANSACTION_RESTORED',
+          'transaction',
+          `Restored "${target.merchant}" (${target.amount.toLocaleString()} VND).`,
+          transactionId
+        ),
+      };
+    });
+    dismissUndoDelete();
+  }, [dismissUndoDelete]);
 
   const simulateBankNotification = useCallback<MoneyTrackerContextValue['simulateBankNotification']>(
     (notification) => {
@@ -1185,9 +1304,10 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const data = parsed.data;
       const now = new Date().toISOString();
       const allowedEntry = state.allowedBankApps.find((a) => a.bankCode === data.bankCode);
+      const activeAccounts = state.accounts.filter((a) => !a.isArchived);
       let matchedAccount =
-        state.accounts.find((a) => a.id === allowedEntry?.linkedAccountId) ??
-        state.accounts.find((a) => a.bankCode === data.bankCode);
+        activeAccounts.find((a) => a.id === allowedEntry?.linkedAccountId) ??
+        activeAccounts.find((a) => a.bankCode === data.bankCode);
 
       let newlyCreatedAcc: Account | null = null;
       if (!matchedAccount) {
@@ -1345,9 +1465,10 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
           const data = parsed.data;
           const now = new Date().toISOString();
           const allowedEntry = prev.allowedBankApps.find((a) => a.bankCode === data.bankCode);
+          const activeAccounts = prev.accounts.filter((a) => !a.isArchived);
           let matchedAccount =
-            prev.accounts.find((a) => a.id === allowedEntry?.linkedAccountId) ??
-            prev.accounts.find((a) => a.bankCode === data.bankCode);
+            activeAccounts.find((a) => a.id === allowedEntry?.linkedAccountId) ??
+            activeAccounts.find((a) => a.bankCode === data.bankCode);
 
           let nextAccounts = prev.accounts;
           if (!matchedAccount) {
@@ -1477,9 +1598,10 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const importCsvTransactions = useCallback<MoneyTrackerContextValue['importCsvTransactions']>(
     ({ accountId, rows }) => {
       const now = new Date().toISOString();
+      const activeAccounts = state.accounts.filter((a) => !a.isArchived);
       const existingAcc = accountId
-        ? state.accounts.find((a) => a.id === accountId)
-        : state.accounts[0];
+        ? activeAccounts.find((a) => a.id === accountId)
+        : activeAccounts[0];
       const autoAcc = existingAcc
         ? null
         : {
@@ -1504,11 +1626,14 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const workingPool = [...state.transactions];
 
       for (const row of rows) {
+        const safeAmount = Math.round(row.amount);
+        if (!Number.isFinite(safeAmount) || safeAmount <= 0) continue;
+
         const dup = checkDuplicateTransaction(
           {
             accountId: resolvedAccountId,
             direction: row.direction,
-            amount: row.amount,
+            amount: safeAmount,
             occurredAt: row.occurredAt,
             rawDescription: row.description,
             referenceId: row.referenceId,
@@ -1527,7 +1652,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
             merchant,
             rawDescription: row.description,
             direction: row.direction,
-            amount: row.amount,
+            amount: safeAmount,
             accountId: resolvedAccountId,
           },
           {
@@ -1537,20 +1662,39 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
           }
         );
 
+        // Match optional CSV Category hint against English or Vietnamese category names
+        let matchedHintCat: Category | undefined;
+        if (row.categoryHint) {
+          const normHint = normalizeText(row.categoryHint);
+          matchedHintCat = state.categories.find(
+            (c) =>
+              !c.parentId &&
+              (normalizeText(c.name) === normHint ||
+                normalizeText(getCategoryDisplayName(c, 'vi')) === normHint)
+          );
+        }
+
+        const resolvedCategoryId = matchedHintCat?.id ?? suggestion.categoryId;
+        const resolvedKind: TransactionKind = row.kindHint ?? suggestion.suggestedKind;
+
         const tx: Transaction = {
           id: generateId('tx'),
           accountId: resolvedAccountId,
-          kind: suggestion.suggestedKind,
+          kind: resolvedKind,
           direction: row.direction,
-          amount: Math.round(row.amount),
+          amount: safeAmount,
           currency: 'VND',
           occurredAt: row.occurredAt,
           merchant,
           rawDescription: row.description,
           referenceId: row.referenceId,
-          categoryId: suggestion.categoryId,
-          subcategoryId: suggestion.subcategoryId,
-          categoryStatus: suggestion.needsUserConfirmation ? 'pending' : 'auto_confirmed',
+          categoryId: resolvedCategoryId,
+          subcategoryId: matchedHintCat ? undefined : suggestion.subcategoryId,
+          categoryStatus: matchedHintCat
+            ? 'confirmed'
+            : suggestion.needsUserConfirmation
+              ? 'pending'
+              : 'auto_confirmed',
           suggestion,
           note: '',
           tags: ['csv-import'],
@@ -1559,7 +1703,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
           fingerprint: buildTransactionFingerprint({
             accountId: resolvedAccountId,
             direction: row.direction,
-            amount: row.amount,
+            amount: safeAmount,
             occurredAt: row.occurredAt,
             rawDescription: row.description,
             referenceId: row.referenceId,
@@ -1589,7 +1733,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       return { imported, skippedDuplicates };
     },
-    [state.accounts, state.language, state.rules, state.transactions]
+    [state.accounts, state.categories, state.language, state.rules, state.transactions]
   );
 
   const addAccount = useCallback<MoneyTrackerContextValue['addAccount']>((params) => {
@@ -2031,8 +2175,10 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
         categories: state.categories,
         config: state.anomalyConfig,
         dismissedIds: state.dismissedAnomalyIds,
+        locale: lang,
+        categoryNameResolver: catLabel,
       }),
-    [state.transactions, state.categories, state.anomalyConfig, state.dismissedAnomalyIds]
+    [state.transactions, state.categories, state.anomalyConfig, state.dismissedAnomalyIds, lang, catLabel]
   );
 
   const currentMonthKey = toMonthKey(new Date().toISOString());
@@ -2045,8 +2191,10 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
         transactions: state.transactions,
         categories: state.categories,
         budgets: state.budgets,
+        locale: lang,
+        categoryNameResolver: catLabel,
       }),
-    [currentMonthKey, state.accounts, state.transactions, state.categories, state.budgets]
+    [currentMonthKey, state.accounts, state.transactions, state.categories, state.budgets, lang, catLabel]
   );
 
   const getReportForMonth = useCallback(
@@ -2057,8 +2205,10 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
         transactions: state.transactions,
         categories: state.categories,
         budgets: state.budgets,
+        locale: lang,
+        categoryNameResolver: catLabel,
       }),
-    [state.accounts, state.transactions, state.categories, state.budgets]
+    [state.accounts, state.transactions, state.categories, state.budgets, lang, catLabel]
   );
 
   const value: MoneyTrackerContextValue = {
@@ -2094,6 +2244,9 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     updateTransaction,
     attachReceipt,
     deleteTransaction,
+    restoreTransaction,
+    undoDeleteBanner,
+    dismissUndoDelete,
     simulateBankNotification,
     importCsvTransactions,
     addAccount,

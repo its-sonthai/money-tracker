@@ -50,9 +50,19 @@ export const ReportsScreen: React.FC = () => {
     isBalanceHidden,
     formatMoney,
   } = useMoneyTracker();
-  const monthOptions = useMemo(() => getRecentMonthKeys(4), []);
+  const monthOptions = useMemo(() => {
+    const set = new Set<string>(getRecentMonthKeys(6));
+    for (const tx of state.transactions) {
+      if (!tx.deletedAt) {
+        const mk = toMonthKey(tx.occurredAt);
+        if (/^\d{4}-\d{2}$/.test(mk)) set.add(mk);
+      }
+    }
+    return [...set].sort((a, b) => b.localeCompare(a));
+  }, [state.transactions]);
   const [selectedMonth, setSelectedMonth] = useState(monthOptions[0]);
   const [trendMode, setTrendMode] = useState<'daily' | 'weekly'>('daily');
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   const report = useMemo(() => getReportForMonth(selectedMonth), [getReportForMonth, selectedMonth]);
   const monthLabel = formatLocalizedMonth(selectedMonth, lang);
@@ -69,16 +79,28 @@ export const ReportsScreen: React.FC = () => {
       dialogTitle: `CSV — ${monthLabel}`,
     });
     recordAudit('CSV_EXPORTED', 'report', `Exported CSV report for ${selectedMonth}.`);
+    setExportNotice(
+      lang === 'vi'
+        ? `Đã xuất file CSV cho ${monthLabel} (${monthTxs.length} giao dịch).`
+        : `Exported CSV for ${monthLabel} (${monthTxs.length} transactions).`
+    );
+    window.setTimeout(() => setExportNotice(null), 4000);
   };
 
   const handleExportPdf = async () => {
-    const html = buildPrintableMonthlyReportHtml(report);
+    const html = buildPrintableMonthlyReportHtml(report, lang);
     await exportPrintablePdfReport({
       jobName: `Money Tracker — ${selectedMonth}`,
       fallbackFileName: `money-tracker-report-${selectedMonth}.html`,
       html,
     });
     recordAudit('PDF_REPORT_GENERATED', 'report', `Generated printable PDF report for ${selectedMonth}.`);
+    setExportNotice(
+      lang === 'vi'
+        ? `Đã mở bản in / lưu PDF cho ${monthLabel}.`
+        : `Opened printable PDF report for ${monthLabel}.`
+    );
+    window.setTimeout(() => setExportNotice(null), 4000);
   };
 
   const localizedCatName = (categoryId: string, fallback: string) => {
@@ -124,6 +146,12 @@ export const ReportsScreen: React.FC = () => {
         </div>
       </div>
 
+      {exportNotice && (
+        <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-2.5 text-xs font-medium text-emerald-500">
+          {exportNotice}
+        </div>
+      )}
+
       {/* 6 Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
         {[
@@ -159,7 +187,12 @@ export const ReportsScreen: React.FC = () => {
           {
             label: t.savingsRate,
             value: isBalanceHidden ? '***' : `${report.savingsRate}%`,
-            tone: report.savingsRate >= 20 ? 'text-emerald-500' : '',
+            tone:
+              report.savingsRate >= 20
+                ? 'text-emerald-500'
+                : report.savingsRate < 0
+                  ? 'text-rose-500'
+                  : '',
           },
         ].map((kpi) => (
           <div key={kpi.label} className="surface-card rounded-2xl p-4">
@@ -220,6 +253,8 @@ export const ReportsScreen: React.FC = () => {
                       dataKey="label"
                       axisLine={false}
                       tickLine={false}
+                      minTickGap={18}
+                      interval="preserveStartEnd"
                       tick={{ fill: 'var(--text-tertiary)', fontSize: 11 }}
                     />
                     <YAxis

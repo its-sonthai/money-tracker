@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from 'react';
-import { CheckCircle2, FileSpreadsheet, Upload, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, CheckCircle2, FileSpreadsheet, Upload, X } from 'lucide-react';
 import {
+  buildTransactionFingerprint,
   checkDuplicateTransaction,
   formatVND,
   parseBankStatementCsv,
   SAMPLE_VN_BANK_CSV,
+  toDayKey,
+  type Transaction,
 } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
 import { AppSelect } from './AppSelect.tsx';
@@ -30,24 +33,53 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ open, onClose })
     return parseBankStatementCsv(csvText);
   }, [csvText]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   const annotatedRows = useMemo(() => {
     if (!preview) return [];
-    return preview.rows.map((row) => ({
-      ...row,
-      dup: resolvedAccountId
-        ? checkDuplicateTransaction(
-            {
-              accountId: resolvedAccountId,
-              direction: row.direction,
-              amount: row.amount,
-              occurredAt: row.occurredAt,
-              rawDescription: row.description,
-              referenceId: row.referenceId,
-            },
-            state.transactions
-          )
-        : { isDuplicate: false as const, matchType: 'none' as const },
-    }));
+    const targetAccId = resolvedAccountId || '__preview_auto_acc__';
+    const workingPool: Transaction[] = [...state.transactions];
+    return preview.rows.map((row) => {
+      const candidate = {
+        accountId: targetAccId,
+        direction: row.direction,
+        amount: row.amount,
+        occurredAt: row.occurredAt,
+        rawDescription: row.description,
+        referenceId: row.referenceId,
+      };
+      const dup = checkDuplicateTransaction(candidate, workingPool);
+      if (!dup.isDuplicate) {
+        workingPool.push({
+          id: `preview_${row.rowNumber}`,
+          accountId: targetAccId,
+          kind: row.kindHint ?? (row.direction === 'inflow' ? 'income' : 'expense'),
+          direction: row.direction,
+          amount: Math.round(row.amount),
+          currency: 'VND',
+          occurredAt: row.occurredAt,
+          merchant: row.description,
+          rawDescription: row.description,
+          referenceId: row.referenceId,
+          categoryStatus: 'pending',
+          note: '',
+          tags: [],
+          attachments: [],
+          source: 'csv_import',
+          fingerprint: buildTransactionFingerprint(candidate),
+          createdAt: row.occurredAt,
+          updatedAt: row.occurredAt,
+        });
+      }
+      return { ...row, dup };
+    });
   }, [preview, resolvedAccountId, state.transactions]);
 
   if (!open) return null;
@@ -79,8 +111,17 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ open, onClose })
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4">
-      <div className="surface-card w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.csvTitle}
+        onClick={(e) => e.stopPropagation()}
+        className="surface-card w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] overflow-y-auto safe-pb"
+      >
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
           <div className="flex items-center gap-2.5">
             <FileSpreadsheet className="w-5 h-5 text-emerald-500" />
@@ -151,6 +192,33 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ open, onClose })
             className="w-full rounded-xl p-3 text-xs font-mono surface-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
           />
 
+          {preview && preview.errors.length > 0 && (
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3 text-xs text-amber-600 dark:text-amber-400 space-y-1.5">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>
+                  {state.language === 'vi'
+                    ? `Phát hiện ${preview.errors.length} dòng lỗi (sẽ được bỏ qua):`
+                    : `${preview.errors.length} invalid row(s) detected (will be skipped):`}
+                </span>
+              </div>
+              <ul className="space-y-0.5 pl-5 list-disc text-[11px] max-h-24 overflow-y-auto">
+                {preview.errors.slice(0, 6).map((err, idx) => (
+                  <li key={`${err.rowNumber}-${idx}`}>
+                    {state.language === 'vi' ? `Dòng ${err.rowNumber}` : `Row ${err.rowNumber}`}: {err.message}
+                  </li>
+                ))}
+                {preview.errors.length > 6 && (
+                  <li>
+                    {state.language === 'vi'
+                      ? `...và ${preview.errors.length - 6} dòng lỗi khác.`
+                      : `...and ${preview.errors.length - 6} more error(s).`}
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
+
           {preview && annotatedRows.length > 0 && (
             <div className="rounded-xl border border-[var(--border-hairline)] overflow-hidden max-h-56 overflow-y-auto">
               <table className="w-full text-xs">
@@ -166,7 +234,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ open, onClose })
                   {annotatedRows.map((row) => (
                     <tr key={row.rowNumber}>
                       <td className="px-3 py-2 tabular-nums text-[var(--text-secondary)]">
-                        {row.occurredAt.slice(0, 10)}
+                        {toDayKey(row.occurredAt)}
                       </td>
                       <td className="px-3 py-2 max-w-[200px] truncate">{row.description}</td>
                       <td

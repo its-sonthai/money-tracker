@@ -84,30 +84,30 @@ export function computeNetWorthOverview(
 
     if (account.includeInNetWorth) {
       totalNetWorth += effectiveBalance;
-    }
 
-    switch (account.accountType) {
-      case 'bank':
-        liquidBankBalance += effectiveBalance;
-        break;
-      case 'cash':
-        cashBalance += effectiveBalance;
-        break;
-      case 'e_wallet':
-        eWalletBalance += effectiveBalance;
-        break;
-      case 'savings':
-        savingsBalance += effectiveBalance;
-        break;
-      case 'credit_card':
-        creditCardDebt += effectiveBalance < 0 ? Math.abs(effectiveBalance) : 0;
-        break;
-    }
+      switch (account.accountType) {
+        case 'bank':
+          liquidBankBalance += effectiveBalance;
+          break;
+        case 'cash':
+          cashBalance += effectiveBalance;
+          break;
+        case 'e_wallet':
+          eWalletBalance += effectiveBalance;
+          break;
+        case 'savings':
+          savingsBalance += effectiveBalance;
+          break;
+        case 'credit_card':
+          creditCardDebt += effectiveBalance < 0 ? Math.abs(effectiveBalance) : 0;
+          break;
+      }
 
-    if (account.balanceSource === 'open_banking_synced') {
-      syncedAccountsTotal += effectiveBalance;
-    } else {
-      manualAccountsTotal += effectiveBalance;
+      if (account.balanceSource === 'open_banking_synced') {
+        syncedAccountsTotal += effectiveBalance;
+      } else {
+        manualAccountsTotal += effectiveBalance;
+      }
     }
 
     return {

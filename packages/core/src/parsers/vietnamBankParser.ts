@@ -131,13 +131,18 @@ export function extractMerchantFromDescription(description: string): string {
 }
 
 function extractAmountAndDirection(plain: string): { amount: number; direction: TransactionDirection; confidence: number } | null {
-  // 1. Explicit signed amount: +500,000 VND, -185,000VND, (+)_500,000VND, (-)_92,000VND
-  const signedMatch = plain.match(
-    /(?:(?:\(([+-])\)\s*_?)|([+-])\s*)([0-9][0-9.,]*)\s*(?:vnd|đ|d\b)?/i
+  // Mask out date tokens (DD-MM-YYYY / YYYY-MM-DD) so hyphens in dates are NEVER mistaken for negative amounts
+  const withoutDates = plain
+    .replace(/\b\d{1,2}-\d{1,2}-\d{2,4}\b/g, ' ')
+    .replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g, ' ');
+
+  // 1. Explicit signed amount WITH currency suffix, preceded by start/whitespace/delimiter (avoids hyphenated ref codes like FT-2634001)
+  const signedWithCurrency = withoutDates.match(
+    /(?:^|[\s:|])(?:(?:\(([+-])\)\s*_?)|([+-])\s*)([0-9][0-9.,]*)\s*(?:vnd|d\b)/i
   );
-  if (signedMatch) {
-    const sign = signedMatch[1] || signedMatch[2];
-    const amount = parseVndNumber(signedMatch[3]);
+  if (signedWithCurrency) {
+    const sign = signedWithCurrency[1] || signedWithCurrency[2];
+    const amount = parseVndNumber(signedWithCurrency[3]);
     if (amount) {
       return {
         amount,
@@ -147,8 +152,8 @@ function extractAmountAndDirection(plain: string): { amount: number; direction: 
     }
   }
 
-  // 2. Verbal direction: "giam 215,000 VND", "tang 4,500,000 VND", "nhan 2,000,000 VND", "chi tieu 150,000 VND"
-  const verbalMatch = plain.match(
+  // 2. Verbal direction with currency: "giam 215,000 VND", "tang 4,500,000 VND", "nhan 2,000,000 VND", "chi tieu 150,000 VND"
+  const verbalMatch = withoutDates.match(
     /\b(giam|tru|chi\s*tieu|thanh\s*toan|rut|tang|nhan|cong)\b[^0-9]{0,16}([0-9][0-9.,]*)\s*(?:vnd|d\b)/i
   );
   if (verbalMatch) {
@@ -160,6 +165,22 @@ function extractAmountAndDirection(plain: string): { amount: number; direction: 
         amount,
         direction: isInflow ? 'inflow' : 'outflow',
         confidence: 0.88,
+      };
+    }
+  }
+
+  // 3. Fallback: standalone signed amount without explicit currency unit (requires delimiter before sign & >= 1,000 VND)
+  const signedFallback = withoutDates.match(
+    /(?:^|[\s:|])(?:(?:\(([+-])\)\s*_?)|([+-])\s*)([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,12})(?=\s|$|[.,;])/i
+  );
+  if (signedFallback) {
+    const sign = signedFallback[1] || signedFallback[2];
+    const amount = parseVndNumber(signedFallback[3]);
+    if (amount && amount >= 1_000) {
+      return {
+        amount,
+        direction: sign === '+' ? 'inflow' : 'outflow',
+        confidence: 0.85,
       };
     }
   }

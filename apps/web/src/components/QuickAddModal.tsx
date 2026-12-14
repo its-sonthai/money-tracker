@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -29,7 +29,7 @@ interface QuickAddModalProps {
 
 type QuickTab = 'expense' | 'income' | 'transfer';
 
-const QUICK_VND_CHIPS = [20_000, 50_000, 100_000, 200_000, 500_000];
+const QUICK_VND_CHIPS = [10_000, 25_000, 50_000, 100_000, 200_000, 500_000];
 const MAX_SAFE_VND = 999_999_999_999_999;
 
 export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) => {
@@ -46,6 +46,17 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
   const [dateValue, setDateValue] = useState(() => toLocalDateTimeInput(new Date()));
   const [naturalText, setNaturalText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    submittingRef.current = false;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   const parsedNatural = useMemo(() => {
     if (!naturalText.trim()) return null;
@@ -97,6 +108,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError(null);
 
     if (numericAmount <= 0 || numericAmount > MAX_SAFE_VND) {
@@ -114,6 +126,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
         setError(t.needTwoAccountsError);
         return;
       }
+      submittingRef.current = true;
       const res = addInternalTransfer({
         fromAccountId: resolvedAccountId,
         toAccountId: resolvedToAccountId,
@@ -122,6 +135,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
         note: note.trim(),
       });
       if (!res.ok) {
+        submittingRef.current = false;
         setError(res.error ?? 'Transfer failed.');
         return;
       }
@@ -139,7 +153,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
           : 'expense';
 
     const catObj = state.categories.find((c) => c.id === categoryId);
-    addManualTransaction({
+    submittingRef.current = true;
+    const res = addManualTransaction({
       accountId: resolvedAccountId || undefined,
       kind,
       direction: tab === 'income' ? 'inflow' : 'outflow',
@@ -150,6 +165,11 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
       note: note.trim(),
       source: 'manual',
     });
+    if (!res.ok) {
+      submittingRef.current = false;
+      setError(res.duplicateReason ?? t.enterValidAmount);
+      return;
+    }
 
     resetAndClose();
   };
@@ -170,8 +190,17 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4">
-      <div className="surface-card w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4"
+      onClick={resetAndClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.quickAddTitle}
+        onClick={(e) => e.stopPropagation()}
+        className="surface-card w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] overflow-y-auto safe-pb"
+      >
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
           <div>
             <h2 className="text-base font-semibold">{t.quickAddTitle}</h2>
@@ -180,61 +209,15 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
           <button
             type="button"
             onClick={resetAndClose}
+            aria-label={t.close}
             className="p-2 rounded-xl hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-5">
-          {/* Natural Language Quick Capture */}
-          <div className="rounded-2xl surface-subtle p-3 space-y-2">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-500">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{t.nlpLabel}</span>
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={naturalText}
-                onChange={(e) => setNaturalText(e.target.value)}
-                placeholder={t.nlpPlaceholder}
-                className="flex-1 text-xs bg-transparent focus:outline-none placeholder:text-[var(--text-tertiary)]"
-              />
-              {parsedNatural && (
-                <button
-                  type="button"
-                  onClick={applyNaturalDraft}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-500 text-white text-xs font-medium hover:bg-emerald-600 shrink-0 cursor-pointer"
-                >
-                  {t.apply}
-                </button>
-              )}
-            </div>
-            {parsedNatural && (
-              <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1.5">
-                <div className="flex flex-wrap gap-1.5 text-[11px]">
-                  {parsedNatural.amount && (
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 font-medium tabular-nums">
-                      {formatVND(parsedNatural.amount)}
-                    </span>
-                  )}
-                  {parsedNatural.categoryId && (
-                    <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface)] text-[var(--text-secondary)]">
-                      {catLabel(state.categories.find((c) => c.id === parsedNatural.categoryId))}
-                    </span>
-                  )}
-                  {parsedNatural.accountId && (
-                    <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface)] text-[var(--text-secondary)]">
-                      {activeAccounts.find((a) => a.id === parsedNatural.accountId)?.name}
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Type Switcher */}
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {/* Type Switcher (Front-and-center for 1-tap mobile entry) */}
           <div className="grid grid-cols-3 p-1 rounded-xl surface-subtle">
             {(['expense', 'income', 'transfer'] as QuickTab[]).map((item) => (
               <button
@@ -257,8 +240,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
             ))}
           </div>
 
-          {/* Amount Entry */}
-          <div className="text-center py-2">
+          {/* Primary Amount Entry */}
+          <div className="text-center py-1">
             <label className="text-[11px] uppercase tracking-wider text-[var(--text-tertiary)] font-medium">
               {t.amountVnd}
             </label>
@@ -282,13 +265,13 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
                 }`}
               />
             </div>
-            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            <div className="mt-2.5 flex flex-wrap justify-center gap-1.5">
               {QUICK_VND_CHIPS.map((chip) => (
                 <button
                   key={chip}
                   type="button"
                   onClick={() => handleAddChip(chip)}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium tabular-nums surface-subtle hover:border-emerald-500/40 transition-colors cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium tabular-nums surface-subtle hover:border-emerald-500/40 transition-colors cursor-pointer"
                 >
                   +{chip >= 1_000_000 ? `${chip / 1_000_000}M` : `${chip / 1_000}k`}
                 </button>
@@ -297,12 +280,55 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({ open, onClose }) =
                 <button
                   type="button"
                   onClick={() => setAmountInput('')}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium text-rose-500 surface-subtle cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-500 surface-subtle cursor-pointer"
                 >
                   {t.clear}
                 </button>
               )}
             </div>
+          </div>
+
+          {/* Compact Natural Language Quick Capture Helper */}
+          <div className="rounded-2xl surface-subtle px-3 py-2.5 space-y-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <input
+                type="text"
+                value={naturalText}
+                onChange={(e) => setNaturalText(e.target.value)}
+                placeholder={t.nlpPlaceholder}
+                aria-label={t.nlpLabel}
+                className="flex-1 text-xs bg-transparent focus:outline-none placeholder:text-[var(--text-tertiary)]"
+              />
+              {parsedNatural && (
+                <button
+                  type="button"
+                  onClick={applyNaturalDraft}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-500 text-white text-xs font-medium hover:bg-emerald-600 shrink-0 cursor-pointer"
+                >
+                  {t.apply}
+                </button>
+              )}
+            </div>
+            {parsedNatural && (
+              <div className="pt-2 border-t border-[var(--border-hairline)] flex flex-wrap gap-1.5 text-[11px]">
+                {parsedNatural.amount && (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 font-medium tabular-nums">
+                    {formatVND(parsedNatural.amount)}
+                  </span>
+                )}
+                {parsedNatural.categoryId && (
+                  <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+                    {catLabel(state.categories.find((c) => c.id === parsedNatural.categoryId))}
+                  </span>
+                )}
+                {parsedNatural.accountId && (
+                  <span className="px-2 py-0.5 rounded-md bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+                    {activeAccounts.find((a) => a.id === parsedNatural.accountId)?.name}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Accounts */}

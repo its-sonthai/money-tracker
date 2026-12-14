@@ -61,6 +61,10 @@ export const BudgetsScreen: React.FC = () => {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
   });
   const [bThresholds, setBThresholds] = useState('50, 80, 100');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const parsedBudgetLimit = Number.parseInt(bLimit.replace(/[^0-9]/g, ''), 10) || 0;
+  const BUDGET_PRESETS = [1_000_000, 3_000_000, 5_000_000, 10_000_000];
 
   const expenseCategories = state.categories.filter((c) => !c.parentId && c.appliesTo === 'expense');
   const quietNow = isWithinQuietHours(state.anomalyConfig);
@@ -79,6 +83,7 @@ export const BudgetsScreen: React.FC = () => {
     setBCategoryId('');
     setBLimit('3000000');
     setBThresholds('50, 80, 100');
+    setFormError(null);
   };
 
   const startEditBudget = (budget: Budget) => {
@@ -96,8 +101,24 @@ export const BudgetsScreen: React.FC = () => {
 
   const handleSaveBudget = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     const limit = Number.parseInt(bLimit.replace(/[^0-9]/g, ''), 10);
-    if (!limit || limit <= 0) return;
+    if (!limit || limit <= 0) {
+      setFormError(
+        lang === 'vi'
+          ? 'Vui lòng nhập hạn mức lớn hơn 0 VND.'
+          : 'Please enter a budget limit greater than 0 VND.'
+      );
+      return;
+    }
+    if (bPeriod === 'custom' && bStart && bEnd && bEnd < bStart) {
+      setFormError(
+        lang === 'vi'
+          ? 'Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.'
+          : 'End date must be on or after the start date.'
+      );
+      return;
+    }
 
     const thresholds = bThresholds
       .split(',')
@@ -247,10 +268,29 @@ export const BudgetsScreen: React.FC = () => {
               <input
                 type="text"
                 inputMode="numeric"
-                value={bLimit}
-                onChange={(e) => setBLimit(e.target.value.replace(/[^0-9]/g, ''))}
-                className="mt-1 w-full rounded-xl px-3 py-2 text-xs tabular-nums surface-subtle focus:outline-none"
+                value={parsedBudgetLimit > 0 ? parsedBudgetLimit.toLocaleString('en-US') : ''}
+                onChange={(e) => {
+                  setBLimit(e.target.value.replace(/[^0-9]/g, '').slice(0, 15));
+                  setFormError(null);
+                }}
+                placeholder="3,000,000"
+                className="mt-1 w-full rounded-xl px-3 py-2 text-xs font-semibold tabular-nums surface-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
               />
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {BUDGET_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setBLimit(String(preset));
+                      setFormError(null);
+                    }}
+                    className="px-2 py-0.5 rounded-md text-[10px] font-semibold tabular-nums surface-subtle hover:border-emerald-500/40 cursor-pointer"
+                  >
+                    {preset / 1_000_000}M
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -274,6 +314,13 @@ export const BudgetsScreen: React.FC = () => {
                   className="mt-1 text-xs"
                 />
               </div>
+            </div>
+          )}
+
+          {formError && (
+            <div className="rounded-xl bg-rose-500/10 border border-rose-500/25 px-3 py-2 text-xs text-rose-500 flex items-center gap-2">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{formError}</span>
             </div>
           )}
 
@@ -498,13 +545,42 @@ export const BudgetsScreen: React.FC = () => {
               <div key={ev.budget.id} className="surface-card rounded-3xl p-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-sm font-semibold">{ev.budget.name}</h3>
                       <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md surface-subtle text-[var(--text-secondary)]">
                         {periodLabels[ev.budget.periodType]}
                       </span>
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                          ev.status === 'exceeded'
+                            ? 'bg-rose-500/15 text-rose-500'
+                            : ev.status === 'warning'
+                              ? 'bg-amber-500/15 text-amber-500'
+                              : 'bg-emerald-500/15 text-emerald-500'
+                        }`}
+                      >
+                        {ev.status === 'exceeded'
+                          ? lang === 'vi'
+                            ? 'Vượt mức'
+                            : 'Exceeded'
+                          : ev.status === 'warning'
+                            ? lang === 'vi'
+                              ? 'Sắp chạm ngưỡng'
+                              : 'Near limit'
+                            : lang === 'vi'
+                              ? 'Ổn định'
+                              : 'On track'}
+                      </span>
                     </div>
-                    <p className="text-xs text-[var(--text-tertiary)] mt-1 tabular-nums">
+                    <p
+                      className={`text-xs mt-1 tabular-nums ${
+                        ev.remaining < 0
+                          ? 'text-rose-500 font-semibold'
+                          : ev.status === 'warning'
+                            ? 'text-amber-500 font-medium'
+                            : 'text-[var(--text-tertiary)]'
+                      }`}
+                    >
                       {ev.remaining >= 0
                         ? `${formatMoney(ev.remaining)} ${t.remaining}`
                         : `${t.exceededBy} ${formatMoney(Math.abs(ev.remaining))}`}

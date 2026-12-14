@@ -1,18 +1,41 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
+
+const MAX_FAILED_ATTEMPTS = 5;
+const COOLDOWN_SECONDS = 30;
 
 export const VaultLockScreen: React.FC = () => {
   const { unlockVault, t, lang } = useMoneyTracker();
   const [pin, setPin] = useState('');
   const [error, setError] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [cooldownSec, setCooldownSec] = useState(0);
+
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const id = window.setInterval(() => {
+      setCooldownSec((s) => (s <= 1 ? 0 : s - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [cooldownSec]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (verifying || cooldownSec > 0 || pin.length < 4) return;
+    setVerifying(true);
     const ok = await unlockVault(pin);
+    setVerifying(false);
     if (!ok) {
+      const nextFails = failedAttempts + 1;
+      setFailedAttempts(nextFails);
       setError(true);
       setPin('');
+      if (nextFails >= MAX_FAILED_ATTEMPTS) {
+        setCooldownSec(COOLDOWN_SECONDS);
+        setFailedAttempts(0);
+      }
     }
   };
 
@@ -32,21 +55,35 @@ export const VaultLockScreen: React.FC = () => {
             type="password"
             inputMode="numeric"
             maxLength={8}
+            disabled={verifying || cooldownSec > 0}
             value={pin}
             onChange={(e) => {
-              setPin(e.target.value);
+              setPin(e.target.value.replace(/[^0-9]/g, ''));
               setError(false);
             }}
             placeholder="••••"
             autoFocus
-            className="w-full text-center text-2xl tracking-[0.5em] font-bold rounded-2xl py-3.5 surface-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+            className="w-full text-center text-2xl tracking-[0.5em] font-bold rounded-2xl py-3.5 surface-subtle focus:outline-none focus:ring-2 focus:ring-emerald-500/50 disabled:opacity-50"
           />
-          {error && <p className="text-xs text-rose-500 font-medium">{t.vaultWrongPin}</p>}
+          {cooldownSec > 0 ? (
+            <p className="text-xs text-rose-500 font-medium tabular-nums">
+              {lang === 'vi'
+                ? `Quá nhiều lần nhập sai. Thử lại sau ${cooldownSec}s.`
+                : `Too many failed attempts. Try again in ${cooldownSec}s.`}
+            </p>
+          ) : (
+            error && <p className="text-xs text-rose-500 font-medium">{t.vaultWrongPin}</p>
+          )}
           <button
             type="submit"
-            className="w-full py-3 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-sm font-semibold cursor-pointer"
+            disabled={verifying || cooldownSec > 0 || pin.length < 4}
+            className="w-full py-3 rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] text-sm font-semibold cursor-pointer disabled:opacity-50"
           >
-            {t.vaultUnlock}
+            {verifying
+              ? lang === 'vi'
+                ? 'Đang xác thực...'
+                : 'Verifying...'
+              : t.vaultUnlock}
           </button>
         </form>
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BellRing, ShieldAlert, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { VIETNAM_BANKS, type VietnamBankCode } from '@money-tracker/core';
 import { useMoneyTracker, type SimulationOutcome } from '../store/useMoneyTracker.tsx';
@@ -15,6 +15,15 @@ export const BankSimulatorModal: React.FC<BankSimulatorModalProps> = ({ open, on
     'So du TK VCB xxxxx1234 -185,000 VND luc 08-12-2026 12:15:30. Ref: MBVCB.892341. GRAB FOOD 08219234 HCM. So du: 24,315,000 VND.'
   );
   const [outcome, setOutcome] = useState<SimulationOutcome | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -35,8 +44,17 @@ export const BankSimulatorModal: React.FC<BankSimulatorModalProps> = ({ open, on
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4">
-      <div className="surface-card w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.simTitle}
+        onClick={(e) => e.stopPropagation()}
+        className="surface-card w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] overflow-y-auto safe-pb"
+      >
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
           <div>
             <div className="flex items-center gap-2 flex-wrap">

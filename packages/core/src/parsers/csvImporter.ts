@@ -1,4 +1,4 @@
-import type { TransactionDirection } from '../types/index.ts';
+import type { TransactionDirection, TransactionKind } from '../types/index.ts';
 import { stripVietnameseDiacritics } from '../utils/format.ts';
 
 export interface ParsedCsvRow {
@@ -9,6 +9,7 @@ export interface ParsedCsvRow {
   description: string;
   referenceId?: string;
   categoryHint?: string;
+  kindHint?: TransactionKind;
 }
 
 export interface CsvImportPreview {
@@ -23,7 +24,7 @@ function parseCsvLines(text: string): string[][] {
   let field = '';
   let inQuotes = false;
 
-  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 
   for (let i = 0; i < normalized.length; i++) {
     const ch = normalized[i];
@@ -132,6 +133,7 @@ export function parseBankStatementCsv(csvText: string): CsvImportPreview {
   const creditIdx = findCol(['credit', 'ghi co', 'thu', 'inflow', 'deposit']);
   const amountIdx = findCol(['amount', 'so tien', 'value']);
   const typeIdx = findCol(['type', 'direction', 'loai']);
+  const kindIdx = findCol(['kind']);
   const catIdx = findCol(['category', 'danh muc']);
 
   const detectedFormat =
@@ -185,11 +187,13 @@ export function parseBankStatementCsv(csvText: string): CsvImportPreview {
       const parsed = parseMoneyCell(cols[amountIdx]);
       if (parsed !== null) {
         amount = Math.abs(parsed);
-        const typeCell = typeIdx >= 0 ? stripVietnameseDiacritics(cols[typeIdx] ?? '').toLowerCase() : '';
-        if (typeCell.includes('in') || typeCell.includes('credit') || typeCell.includes('thu')) {
-          direction = 'inflow';
-        } else if (typeCell.includes('out') || typeCell.includes('debit') || typeCell.includes('chi') || typeCell.includes('expense')) {
+        const typeCell = typeIdx >= 0 ? stripVietnameseDiacritics(cols[typeIdx] ?? '').toLowerCase().trim() : '';
+        const isOutflowType = /\b(outflow|out|debit|ghi\s*no|chi|expense|withdrawal|spend|payment)\b/i.test(typeCell);
+        const isInflowType = /\b(inflow|in|credit|ghi\s*co|thu|income|deposit|salary|refund)\b/i.test(typeCell);
+        if (isOutflowType && !isInflowType) {
           direction = 'outflow';
+        } else if (isInflowType && !isOutflowType) {
+          direction = 'inflow';
         } else {
           direction = parsed > 0 ? 'inflow' : 'outflow';
         }
@@ -201,6 +205,20 @@ export function parseBankStatementCsv(csvText: string): CsvImportPreview {
       continue;
     }
 
+    const rawKind = kindIdx >= 0 ? (cols[kindIdx] ?? '').trim().toLowerCase() : '';
+    const validKinds: TransactionKind[] = [
+      'expense',
+      'income',
+      'internal_transfer',
+      'external_transfer',
+      'credit_card_payment',
+      'refund',
+      'cash_withdrawal',
+    ];
+    const kindHint = validKinds.includes(rawKind as TransactionKind)
+      ? (rawKind as TransactionKind)
+      : undefined;
+
     rows.push({
       rowNumber,
       occurredAt,
@@ -209,6 +227,7 @@ export function parseBankStatementCsv(csvText: string): CsvImportPreview {
       description: (descIdx >= 0 ? cols[descIdx] : '') || 'Imported Transaction',
       referenceId: refIdx >= 0 && cols[refIdx] ? cols[refIdx] : undefined,
       categoryHint: catIdx >= 0 && cols[catIdx] ? cols[catIdx] : undefined,
+      kindHint,
     });
   }
 

@@ -78,6 +78,15 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
     setRememberRule(false);
   }, [transaction]);
 
+  useEffect(() => {
+    if (!transaction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !confirmDialog) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [transaction, confirmDialog, onClose]);
+
   if (!transaction) return null;
 
   const liveTx = state.transactions.find((tx) => tx.id === transaction.id) ?? transaction;
@@ -86,6 +95,14 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
   const parentCategories = state.categories.filter((c) => !c.parentId);
   const subCategories = state.categories.filter((c) => c.parentId === categoryId);
   const isLinkedTransfer = Boolean(liveTx.transferGroupId);
+  const previewDirection =
+    isLinkedTransfer
+      ? liveTx.direction
+      : kind === 'income' || kind === 'refund'
+        ? 'inflow'
+        : kind === 'internal_transfer'
+          ? liveTx.direction
+          : 'outflow';
 
   const parsedAmount = Number.parseInt(amountInput.replace(/[^0-9]/g, ''), 10) || 0;
 
@@ -189,8 +206,17 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs">
-      <div className="surface-card w-full max-w-md h-full overflow-y-auto shadow-2xl flex flex-col">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.txDetailTitle}
+        onClick={(e) => e.stopPropagation()}
+        className="surface-card w-full max-w-md h-full overflow-y-auto shadow-2xl flex flex-col safe-pb"
+      >
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
           <div>
             <h2 className="text-base font-semibold">{t.txDetailTitle}</h2>
@@ -211,16 +237,16 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
           <div className="rounded-2xl surface-subtle p-4 flex items-center justify-between">
             <div>
               <div className="text-[11px] uppercase tracking-wider text-[var(--text-tertiary)] font-medium">
-                {liveTx.direction === 'inflow' ? t.incoming : t.outgoing}
+                {previewDirection === 'inflow' ? t.incoming : t.outgoing}
               </div>
               <div
                 className={`text-2xl font-bold tabular-nums mt-0.5 ${
-                  liveTx.direction === 'inflow' ? 'text-emerald-500' : 'text-[var(--text-primary)]'
+                  previewDirection === 'inflow' ? 'text-emerald-500' : 'text-[var(--text-primary)]'
                 }`}
               >
                 {isBalanceHidden
                   ? formatMoney(parsedAmount || liveTx.amount)
-                  : `${liveTx.direction === 'inflow' ? '+' : '-'}${formatMoney(parsedAmount || liveTx.amount)}`}
+                  : `${previewDirection === 'inflow' ? '+' : '-'}${formatMoney(parsedAmount || liveTx.amount)}`}
               </div>
             </div>
             <span
@@ -324,6 +350,7 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
               title={t.accountingKind}
               value={kind}
               onChange={(val) => setKind(val as TransactionKind)}
+              disabled={isLinkedTransfer}
               className="mt-1"
               options={kindOptions}
             />

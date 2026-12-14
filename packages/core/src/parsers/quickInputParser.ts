@@ -18,9 +18,9 @@ const INCOME_CUES = /\b(received|earned|got\s*paid|salary|freelance|income|refun
 const TRANSFER_CUES = /\b(transfer|chuyen\s*khoan|chuyen\s*tien|rut\s*tien|withdraw)\b/i;
 
 const QUICK_CATEGORY_HINTS: { categoryId: string; keywords: string[] }[] = [
-  { categoryId: 'exp_food', keywords: ['lunch', 'dinner', 'breakfast', 'coffee', 'cafe', 'tea', 'boba', 'pho', 'banh mi', 'food', 'drink', 'an trua', 'an toi', 'an sang', 'ca phe', 'tra sua', 'grab food', 'grabfood', 'shopeefood', 'highlands', 'phuc long', 'com'] },
+  { categoryId: 'exp_food', keywords: ['lunch', 'dinner', 'breakfast', 'coffee', 'cafe', 'tea', 'boba', 'pho', 'bun', 'hu tieu', 'banh mi', 'food', 'drink', 'an trua', 'an toi', 'an sang', 'ca phe', 'tra sua', 'tra da', 'grab food', 'grabfood', 'shopeefood', 'highlands', 'phuc long', 'com'] },
   { categoryId: 'exp_groceries', keywords: ['grocery', 'groceries', 'supermarket', 'winmart', 'coopmart', 'bach hoa xanh', 'sieu thi', 'di cho', 'circle k'] },
-  { categoryId: 'exp_transport', keywords: ['grab', 'uber', 'taxi', 'xanh sm', 'be ', 'bus', 'gas', 'fuel', 'parking', 'xang', 'gui xe', 'di lai'] },
+  { categoryId: 'exp_transport', keywords: ['grab', 'uber', 'taxi', 'xanh sm', 'be ', 'bus', 'gas', 'fuel', 'parking', 'xang', 'do xang', 'gui xe', 'di lai', 'di lam'] },
   { categoryId: 'exp_shopping', keywords: ['shopee', 'lazada', 'tiki', 'uniqlo', 'zara', 'clothes', 'shoes', 'mua sam', 'shopping', 'amazon'] },
   { categoryId: 'exp_entertainment', keywords: ['movie', 'cinema', 'cgv', 'lotte', 'game', 'concert', 'xem phim', 'giai tri', 'bar', 'karaoke'] },
   { categoryId: 'exp_bills', keywords: ['electric', 'electricity', 'water', 'internet', 'wifi', 'phone', 'bill', 'evn', 'vnpt', 'fpt', 'tien dien', 'tien nuoc', 'hoa don'] },
@@ -168,14 +168,24 @@ export function parseQuickNaturalInput(
     ambiguities.push('Multiple accounts matched — please verify selected account.');
   }
 
-  // Build clean merchant / note
+  // Build clean merchant / note (strip English & Vietnamese filler words including accented forms)
   const note = trimmed;
-  const merchant = trimmed
-    .replace(/\b(spent|paid|bought|received|earned|got|on|for|using|via|from|with|today|yesterday|hom\s*nay|hom\s*qua|bang|tai)\b/gi, ' ')
-    .replace(/\d+(?:[.,]\d+)?\s*(?:k|tr|trieu|m|vnd|d)\b/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 48) || (direction === 'inflow' ? 'Quick Income' : 'Quick Expense');
+  const fillerTokens = new Set([
+    'spent', 'paid', 'bought', 'received', 'earned', 'got', 'on', 'for', 'using', 'via', 'from', 'with',
+    'today', 'yesterday', 'chi', 'tieu', 'mua', 'tra', 'nhan', 'bang', 'tai', 'qua', 'tu',
+  ]);
+  const cleanedWords = trimmed
+    .replace(/\b(hôm\s*nay|hôm\s*qua|hom\s*nay|hom\s*qua)\b/gi, ' ')
+    .replace(/\d+(?:[.,]\d+)?\s*(?:k|nghin|ngan|tr|trieu|m|mil|vnd|đ|d)\b/gi, ' ')
+    .replace(/\b\d{1,3}(?:[.,]\d{3})+\b/g, ' ')
+    .split(/\s+/)
+    .filter((w) => {
+      const stripped = stripVietnameseDiacritics(w).toLowerCase().replace(/[^a-z0-9]/g, '');
+      return stripped.length > 0 && !fillerTokens.has(stripped);
+    });
+  const merchant =
+    cleanedWords.join(' ').trim().slice(0, 48) ||
+    (direction === 'inflow' ? 'Quick Income' : 'Quick Expense');
 
   let confidence = 0.92;
   if (!amount) confidence -= 0.45;

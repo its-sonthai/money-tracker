@@ -9,6 +9,7 @@ import {
   Moon,
   PieChart,
   Plus,
+  RotateCcw,
   Settings,
   Sun,
   Wallet,
@@ -72,6 +73,9 @@ const MoneyTrackerShell: React.FC = () => {
     dismissCloudBanner,
     storageWarning,
     dismissStorageWarning,
+    undoDeleteBanner,
+    restoreTransaction,
+    dismissUndoDelete,
     resolvedTheme,
     toggleTheme,
     lockVaultNow,
@@ -282,7 +286,7 @@ const MoneyTrackerShell: React.FC = () => {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md">
+        <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 safe-pt border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-emerald-500 text-white flex items-center justify-center shrink-0">
               <Wallet className="w-4 h-4" />
@@ -290,6 +294,17 @@ const MoneyTrackerShell: React.FC = () => {
             <span className="text-sm font-bold tracking-tight truncate">{t.appName}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {state.securitySettings.passcodeEnabled && (
+              <button
+                type="button"
+                onClick={lockVaultNow}
+                title={t.lockVault}
+                aria-label={t.lockVault}
+                className="p-2 rounded-xl surface-subtle text-[var(--text-secondary)] hover:text-emerald-500 cursor-pointer"
+              >
+                <Lock className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleTheme}
@@ -382,12 +397,51 @@ const MoneyTrackerShell: React.FC = () => {
         </main>
       </div>
 
-      {/* Floating Quick-Add FAB (Mobile, perfectly unobstructed above bottom-right) */}
+      {/* Undo Delete Recovery Toast */}
+      {undoDeleteBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-4 right-4 sm:left-auto sm:right-6 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-6 z-40 sm:max-w-sm"
+        >
+          <div className="rounded-2xl bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs">
+            <span className="truncate font-medium">
+              {lang === 'vi'
+                ? undoDeleteBanner.isTransferPair
+                  ? `Đã xóa cặp chuyển khoản "${undoDeleteBanner.label}"`
+                  : `Đã xóa "${undoDeleteBanner.label}"`
+                : undoDeleteBanner.isTransferPair
+                  ? `Deleted transfer pair "${undoDeleteBanner.label}"`
+                  : `Deleted "${undoDeleteBanner.label}"`}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => restoreTransaction(undoDeleteBanner.transactionId)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 text-white font-semibold hover:bg-emerald-600 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                {lang === 'vi' ? 'Hoàn tác' : 'Undo'}
+              </button>
+              <button
+                type="button"
+                onClick={dismissUndoDelete}
+                aria-label={t.close}
+                className="p-1 rounded-lg opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Quick-Add FAB (Mobile, unobstructed above safe-area bottom nav) */}
       <button
         type="button"
         onClick={() => setQuickAddOpen(true)}
         aria-label={t.quickAdd}
-        className="lg:hidden fixed bottom-20 right-4 z-40 w-14 h-14 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white shadow-xl shadow-emerald-500/35 flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+        className="lg:hidden fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-40 w-14 h-14 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white shadow-xl shadow-emerald-500/35 flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
       >
         <Plus className="w-6 h-6" />
       </button>
@@ -395,7 +449,7 @@ const MoneyTrackerShell: React.FC = () => {
       {/* Symmetric 5-Tab Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Primary Navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md px-1"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md px-1 safe-pb"
       >
         <div className="max-w-lg mx-auto grid grid-cols-5 items-center h-16">
           {navItems.map((item) => {
