@@ -328,30 +328,35 @@ export function generateMonthlyReport(params: {
     };
   }).filter((_, i) => i * 7 < daysInMonth);
 
-  // Build 4-month comparison window ending at monthKey
-  const monthlyComparisons: MonthlyComparisonPoint[] = [];
+  // Build 4-month comparison window ending at monthKey in a single O(N) pass
   let cursorKey = monthKey;
   const keys: string[] = [];
   for (let i = 0; i < 4; i++) {
     keys.unshift(cursorKey);
     cursorKey = getPreviousMonthKey(cursorKey);
   }
+  const monthBuckets = new Map<string, { income: number; expense: number }>();
   for (const mk of keys) {
-    let inc = 0;
-    let exp = 0;
-    for (const tx of transactions) {
-      if (tx.deletedAt || toMonthKey(tx.occurredAt) !== mk) continue;
-      if (isCountableIncome(tx)) inc += tx.amount;
-      else if (isCountableExpense(tx)) exp += tx.amount;
-    }
-    monthlyComparisons.push({
+    monthBuckets.set(mk, { income: 0, expense: 0 });
+  }
+  for (const tx of transactions) {
+    if (tx.deletedAt) continue;
+    const mk = toMonthKey(tx.occurredAt);
+    const bucket = monthBuckets.get(mk);
+    if (!bucket) continue;
+    if (isCountableIncome(tx)) bucket.income += tx.amount;
+    else if (isCountableExpense(tx)) bucket.expense += tx.amount;
+  }
+  const monthlyComparisons: MonthlyComparisonPoint[] = keys.map((mk) => {
+    const bucket = monthBuckets.get(mk)!;
+    return {
       monthKey: mk,
       label: formatShortMonth(mk, locale),
-      income: inc,
-      expense: exp,
-      netCashFlow: inc - exp,
-    });
-  }
+      income: bucket.income,
+      expense: bucket.expense,
+      netCashFlow: bucket.income - bucket.expense,
+    };
+  });
 
   let highestSpendingDay: { day: string; amount: number } | null = null;
   for (const pt of dailyTrends) {

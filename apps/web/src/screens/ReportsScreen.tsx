@@ -212,11 +212,11 @@ export const ReportsScreen: React.FC = () => {
               </h2>
               <p className="text-xs text-[var(--text-tertiary)]">{t.excludesTransfers}</p>
             </div>
-            <div className="inline-flex p-1 rounded-xl surface-subtle text-xs">
+            <div className="inline-flex p-1 rounded-xl surface-subtle text-xs shrink-0">
               <button
                 type="button"
                 onClick={() => setTrendMode('daily')}
-                className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg font-semibold whitespace-nowrap cursor-pointer ${
                   trendMode === 'daily' ? 'bg-[var(--bg-surface)] shadow-xs' : 'text-[var(--text-secondary)]'
                 }`}
               >
@@ -225,7 +225,7 @@ export const ReportsScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTrendMode('weekly')}
-                className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg font-semibold whitespace-nowrap cursor-pointer ${
                   trendMode === 'weekly' ? 'bg-[var(--bg-surface)] shadow-xs' : 'text-[var(--text-secondary)]'
                 }`}
               >

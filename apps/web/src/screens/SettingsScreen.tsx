@@ -83,6 +83,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     toggleRule,
     deleteRule,
     toggleAllowedBankApp,
+    setAllBankAppsEnabled,
     linkBankAppAccount,
     setTheme,
     formatMoney,
@@ -103,6 +104,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
   );
   const [clientIdSaved, setClientIdSaved] = useState(false);
   const [showDriveSetup, setShowDriveSetup] = useState(false);
+  const [showBankCustomize, setShowBankCustomize] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [activeDialog, setActiveDialog] = useState<AppDialogConfig | null>(null);
@@ -342,6 +344,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
     ? t.cloudUnregisteredOAuthError
     : rawSyncError;
 
+  const enabledBankCount = state.allowedBankApps.filter((a) => a.enabled).length;
+  const totalBankCount = state.allowedBankApps.length;
+  const allBanksEnabled = totalBankCount > 0 && enabledBankCount === totalBankCount;
+
+  const handleGrantAndroidNotificationAccess = () => {
+    if (enabledBankCount === 0) {
+      setAllBankAppsEnabled(true);
+    }
+    void openAndroidNotificationAccess();
+  };
+
   return (
     <div className="space-y-5">
       <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{t.settingsTitle}</h1>
@@ -521,101 +534,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
                 <span>{displaySyncError}</span>
               </div>
             )}
-
-            {state.user && state.cloudSync.status !== 'synced' && androidStatus.isNativeAndroid && (
-              <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setShowDriveSetup((s) => !s)}
-                  className="w-full px-3 py-2.5 flex items-center justify-between gap-2 font-semibold text-[var(--text-primary)] cursor-pointer"
-                >
-                  <span className="text-left">{t.cloudSetupTitle}</span>
-                  {showDriveSetup || isUnregisteredOAuthError ? (
-                    <ChevronUp className="w-3.5 h-3.5 shrink-0 text-[var(--text-tertiary)]" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[var(--text-tertiary)]" />
-                  )}
-                </button>
-
-                {(showDriveSetup || isUnregisteredOAuthError) && (
-                  <div className="px-3 pb-3 space-y-2.5 border-t border-[var(--border-hairline)] pt-2.5">
-                    <ol className="list-decimal list-inside space-y-1 text-[var(--text-secondary)] leading-relaxed">
-                      <li>
-                        {lang === 'vi'
-                          ? 'Mở Google Cloud Console → APIs & Services → bật Google Drive API.'
-                          : 'Open Google Cloud Console → APIs & Services → enable Google Drive API.'}
-                      </li>
-                      <li>
-                        {lang === 'vi'
-                          ? 'Vào OAuth consent screen → thêm email của bạn vào mục Test users.'
-                          : 'In OAuth consent screen → add your email under Test users.'}
-                      </li>
-                      <li>
-                        {lang === 'vi'
-                          ? 'Vào Credentials → Create OAuth client ID → chọn Android và dán 2 giá trị bên dưới:'
-                          : 'In Credentials → Create OAuth client ID → choose Android and paste the 2 values below:'}
-                      </li>
-                    </ol>
-
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 rounded-lg surface-subtle px-2.5 py-1.5">
-                        <div className="min-w-0">
-                          <span className="text-[10px] text-[var(--text-tertiary)] block">Package name</span>
-                          <code className="text-[11px] font-mono text-[var(--text-primary)] break-all">
-                            {signingInfo?.packageName || 'com.moneytracker.app'}
-                          </code>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleCopyText(signingInfo?.packageName || 'com.moneytracker.app', 'pkg')
-                          }
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[10px] font-semibold shrink-0 cursor-pointer"
-                        >
-                          {copiedField === 'pkg' ? (
-                            <>
-                              <Check className="w-3 h-3 text-emerald-500" /> {t.copiedBtn}
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" /> {t.copyBtn}
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      {signingInfo?.sha1 && (
-                        <div className="flex items-center justify-between gap-2 rounded-lg surface-subtle px-2.5 py-1.5">
-                          <div className="min-w-0">
-                            <span className="text-[10px] text-[var(--text-tertiary)] block">
-                              SHA-1 Certificate Fingerprint
-                            </span>
-                            <code className="text-[10px] font-mono text-[var(--text-primary)] break-all">
-                              {signingInfo.sha1}
-                            </code>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyText(signingInfo.sha1, 'sha1')}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[10px] font-semibold shrink-0 cursor-pointer"
-                          >
-                            {copiedField === 'sha1' ? (
-                              <>
-                                <Check className="w-3 h-3 text-emerald-500" /> {t.copiedBtn}
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3 h-3" /> {t.copyBtn}
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
 
           {googleError && (
@@ -694,7 +612,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
       </div>
 
       {/* 1. SMART BANK ALERT DETECTION */}
-      <section className="surface-card rounded-3xl p-5 space-y-4">
+      <section className="surface-card rounded-3xl p-5 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
@@ -702,7 +620,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
             </span>
             <div>
               <h2 className="text-sm font-semibold">{t.smartDetectionSection}</h2>
-              <p className="text-xs text-[var(--text-tertiary)] mt-0.5">{t.smartDetectionSub}</p>
+              <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
+                {lang === 'vi'
+                  ? 'Chỉ cần cấp quyền — tự động nhận biến động số dư và chặn tuyệt đối OTP'
+                  : 'Grant access once — auto-detects bank balance alerts while blocking OTPs'}
+              </p>
             </div>
           </div>
 
@@ -711,17 +633,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
               {!androidStatus.notificationAccessGranted ? (
                 <button
                   type="button"
-                  onClick={() => void openAndroidNotificationAccess()}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                  onClick={handleGrantAndroidNotificationAccess}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
                 >
                   {lang === 'vi' ? 'Cấp quyền thông báo' : 'Grant Access'}
                 </button>
               ) : (
-                <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-500">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-500">
+                  <Check className="w-3.5 h-3.5" />
                   {lang === 'vi' ? 'Đã cấp quyền' : 'Active'}
                 </span>
               )}
-              {!androidStatus.postNotificationsGranted && (
+              {androidStatus.notificationAccessGranted && !androidStatus.postNotificationsGranted && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -737,56 +660,121 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
           )}
         </div>
 
-        {/* Allowlisted Banking Apps */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {state.allowedBankApps.map((app) => {
-            const spec = VIETNAM_BANKS.find((b) => b.code === app.bankCode);
-            return (
-              <div
-                key={app.bankCode}
-                className="rounded-2xl surface-subtle px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: spec?.color ?? '#64748B' }}
-                  />
-                  <span className="text-xs font-semibold truncate">{app.bankName}</span>
-                </div>
+        {/* Master auto-capture summary + single toggle */}
+        <div className="rounded-2xl surface-subtle px-3.5 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-[var(--text-primary)]">
+              {enabledBankCount > 0
+                ? lang === 'vi'
+                  ? `Tự động đọc ${enabledBankCount}/${totalBankCount} ngân hàng Việt Nam`
+                  : `Auto-detecting ${enabledBankCount}/${totalBankCount} Vietnamese banks`
+                : lang === 'vi'
+                  ? 'Đang tạm dừng đọc thông báo ngân hàng'
+                  : 'Bank notification capture paused'}
+            </div>
+            <div className="text-[11px] text-[var(--text-tertiary)] mt-0.5">
+              {lang === 'vi'
+                ? 'Tự bỏ qua Zalo, tin nhắn thường, quảng cáo & mã OTP'
+                : 'Ignores chats, promos & OTP codes automatically'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAllBankAppsEnabled(!allBanksEnabled)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer transition-colors ${
+              enabledBankCount > 0
+                ? 'bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25'
+                : 'bg-emerald-500 text-white hover:bg-emerald-600'
+            }`}
+          >
+            {allBanksEnabled
+              ? lang === 'vi'
+                ? 'Tạm dừng'
+                : 'Pause'
+              : lang === 'vi'
+                ? 'Bật tất cả'
+                : 'Enable all'}
+          </button>
+        </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <AppSelect
-                    compact
-                    title={app.bankName}
-                    value={app.linkedAccountId ?? ''}
-                    onChange={(val) => linkBankAppAccount(app.bankCode, val)}
-                    className="max-w-[128px] !bg-[var(--bg-surface)]"
-                    options={[
-                      { value: '', label: t.autoAccount },
-                      ...state.accounts
-                        .filter((a) => !a.isArchived)
-                        .map((a) => ({
-                          value: a.id,
-                          label: a.name,
-                          dotColor: a.color,
-                        })),
-                    ]}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => toggleAllowedBankApp(app.bankCode)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                      app.enabled
-                        ? 'bg-emerald-500/15 text-emerald-500'
-                        : 'bg-[var(--bg-surface)] text-[var(--text-tertiary)]'
-                    }`}
-                  >
-                    {app.enabled ? t.on : t.off}
-                  </button>
-                </div>
+        {/* Optional collapsed customization for per-bank toggles & wallet linking */}
+        <div className="rounded-2xl border border-[var(--border-hairline)] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowBankCustomize((s) => !s)}
+            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <span>
+              {lang === 'vi'
+                ? `Tùy chỉnh từng ngân hàng & gắn ví (${enabledBankCount}/${totalBankCount})`
+                : `Customize banks & wallet mapping (${enabledBankCount}/${totalBankCount})`}
+            </span>
+            {showBankCustomize ? (
+              <ChevronUp className="w-4 h-4 shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 shrink-0" />
+            )}
+          </button>
+
+          {showBankCustomize && (
+            <div className="px-3.5 pb-3.5 pt-2 space-y-2.5 border-t border-[var(--border-hairline)]">
+              <p className="text-[11px] text-[var(--text-tertiary)] leading-relaxed">
+                {lang === 'vi'
+                  ? 'Mặc định app tự chọn hoặc tạo ví khớp tên ngân hàng. Chỉ cần chỉnh nếu bạn muốn tắt riêng 1 ngân hàng hoặc gắn vào ví cố định.'
+                  : 'By default, transactions match or create a wallet by bank name. Adjust here only to mute a bank or pin a specific wallet.'}
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {state.allowedBankApps.map((app) => {
+                  const spec = VIETNAM_BANKS.find((b) => b.code === app.bankCode);
+                  return (
+                    <div
+                      key={app.bankCode}
+                      className="rounded-2xl surface-subtle px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: spec?.color ?? '#64748B' }}
+                        />
+                        <span className="text-xs font-semibold truncate">{app.bankName}</span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <AppSelect
+                          compact
+                          title={app.bankName}
+                          value={app.linkedAccountId ?? ''}
+                          onChange={(val) => linkBankAppAccount(app.bankCode, val)}
+                          className="max-w-[124px] !bg-[var(--bg-surface)]"
+                          options={[
+                            { value: '', label: t.autoAccount },
+                            ...state.accounts
+                              .filter((a) => !a.isArchived)
+                              .map((a) => ({
+                                value: a.id,
+                                label: a.name,
+                                dotColor: a.color,
+                              })),
+                          ]}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => toggleAllowedBankApp(app.bankCode)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                            app.enabled
+                              ? 'bg-emerald-500/15 text-emerald-500'
+                              : 'bg-[var(--bg-surface)] text-[var(--text-tertiary)]'
+                          }`}
+                        >
+                          {app.enabled ? t.on : t.off}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
+            </div>
+          )}
         </div>
       </section>
 
@@ -1424,6 +1412,101 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onOpenSimulator 
                 >
                   <BellRing className="w-3.5 h-3.5 text-emerald-500" /> {t.openSimulator}
                 </button>
+              </div>
+            )}
+
+            {androidStatus.isNativeAndroid && androidStatus.isDebugBuild && (
+              <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] overflow-hidden text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setShowDriveSetup((s) => !s)}
+                  className="w-full px-3 py-2.5 flex items-center justify-between gap-2 font-semibold text-[var(--text-primary)] cursor-pointer"
+                >
+                  <span className="text-left">{t.cloudSetupTitle}</span>
+                  {showDriveSetup ? (
+                    <ChevronUp className="w-3.5 h-3.5 shrink-0 text-[var(--text-tertiary)]" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[var(--text-tertiary)]" />
+                  )}
+                </button>
+
+                {showDriveSetup && (
+                  <div className="px-3 pb-3 space-y-2.5 border-t border-[var(--border-hairline)] pt-2.5">
+                    <ol className="list-decimal list-inside space-y-1 text-[var(--text-secondary)] leading-relaxed">
+                      <li>
+                        {lang === 'vi'
+                          ? 'Mở Google Cloud Console → APIs & Services → bật Google Drive API.'
+                          : 'Open Google Cloud Console → APIs & Services → enable Google Drive API.'}
+                      </li>
+                      <li>
+                        {lang === 'vi'
+                          ? 'Vào OAuth consent screen → thêm email của bạn vào mục Test users.'
+                          : 'In OAuth consent screen → add your email under Test users.'}
+                      </li>
+                      <li>
+                        {lang === 'vi'
+                          ? 'Vào Credentials → Create OAuth client ID → chọn Android và dán 2 giá trị bên dưới:'
+                          : 'In Credentials → Create OAuth client ID → choose Android and paste the 2 values below:'}
+                      </li>
+                    </ol>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 rounded-lg surface-subtle px-2.5 py-1.5">
+                        <div className="min-w-0">
+                          <span className="text-[10px] text-[var(--text-tertiary)] block">Package name</span>
+                          <code className="text-[11px] font-mono text-[var(--text-primary)] break-all">
+                            {signingInfo?.packageName || 'com.moneytracker.app'}
+                          </code>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyText(signingInfo?.packageName || 'com.moneytracker.app', 'pkg')
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[10px] font-semibold shrink-0 cursor-pointer"
+                        >
+                          {copiedField === 'pkg' ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-500" /> {t.copiedBtn}
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" /> {t.copyBtn}
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {signingInfo?.sha1 && (
+                        <div className="flex items-center justify-between gap-2 rounded-lg surface-subtle px-2.5 py-1.5">
+                          <div className="min-w-0">
+                            <span className="text-[10px] text-[var(--text-tertiary)] block">
+                              SHA-1 Certificate Fingerprint
+                            </span>
+                            <code className="text-[10px] font-mono text-[var(--text-primary)] break-all">
+                              {signingInfo.sha1}
+                            </code>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyText(signingInfo.sha1, 'sha1')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[10px] font-semibold shrink-0 cursor-pointer"
+                          >
+                            {copiedField === 'sha1' ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-500" /> {t.copiedBtn}
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" /> {t.copyBtn}
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

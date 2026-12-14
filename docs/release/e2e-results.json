@@ -1,0 +1,114 @@
+{
+  "timestamp": "2026-12-14T05:54:30.065Z",
+  "results": [
+    {
+      "id": "E2E-A",
+      "name": "New User Onboarding & Multi-Account Initialization",
+      "status": "PASS",
+      "detail": "Clean 0 VND start -> VCB 5M + MB 2M = 7,000,000 VND + Wallets strip verified"
+    },
+    {
+      "id": "E2E-B",
+      "name": "Daily Transactions, Edit, Delete+Undo & Vietnamese Search",
+      "status": "PASS",
+      "detail": "Search \"pho\" matched \"Phở sáng\"; edit & undo verified; Net Worth = 6,860,000 VND"
+    },
+    {
+      "id": "E2E-C",
+      "name": "Monthly Salary, Over-Budget Alert & Vietnamese Reports",
+      "status": "PASS",
+      "detail": "Salary 20M + exceeded 3M budget (Vượt mức) + Vietnamese anomaly & report insights verified"
+    },
+    {
+      "id": "E2E-D",
+      "name": "Multi-Account Internal Transfer & Net Worth Conservation",
+      "status": "PASS",
+      "detail": "3M VCB->MB transfer conserved Net Worth at 23,760,000 VND and raised MB Bank to 5,000,000 VND"
+    },
+    {
+      "id": "E2E-E",
+      "name": "CSV Import Error Feedback, Sample Import & Duplicate Skip",
+      "status": "PASS",
+      "detail": "2 invalid rows surfaced; 6 sample imported; 6 duplicate re-imports skipped"
+    },
+    {
+      "id": "E2E-F",
+      "name": "PIN Lock Setup, Mobile Quick-Lock, Wrong/Correct Unlock",
+      "status": "PASS",
+      "detail": "PBKDF2 PIN set, locked via mobile header, rejected 9999, unlocked with 2580"
+    },
+    {
+      "id": "E2E-G",
+      "name": "Browser Reload Persistence & Vault Re-Lock",
+      "status": "PASS",
+      "detail": "Vault re-locked on reload; all accounts & ledger state persisted after unlock"
+    },
+    {
+      "id": "UI-360x800",
+      "name": "Responsive Viewport 360×800",
+      "status": "PASS",
+      "detail": "scrollWidth=360, innerWidth=360"
+    },
+    {
+      "id": "UI-390x844",
+      "name": "Responsive Viewport 390×844",
+      "status": "PASS",
+      "detail": "scrollWidth=390, innerWidth=390"
+    },
+    {
+      "id": "UI-430x932",
+      "name": "Responsive Viewport 430×932",
+      "status": "PASS",
+      "detail": "scrollWidth=430, innerWidth=430"
+    },
+    {
+      "id": "UI-768x1024",
+      "name": "Responsive Viewport 768×1024",
+      "status": "PASS",
+      "detail": "scrollWidth=762, innerWidth=768"
+    },
+    {
+      "id": "UI-1440x900",
+      "name": "Responsive Viewport 1440×900",
+      "status": "PASS",
+      "detail": "scrollWidth=1434, innerWidth=1440"
+    },
+    {
+      "id": "UI-DARK",
+      "name": "Theme Toggle (Light/Dark) Rendering",
+      "status": "PASS",
+      "detail": "darkClass=true, screenshot captured"
+    },
+    {
+      "id": "A11Y-DOM",
+      "name": "Live DOM Accessibility Audit (Home 390×844)",
+      "status": "PASS",
+      "detail": "{\"totalButtons\":34,\"unlabeledButtons\":0,\"smallTargetsCount\":11,\"smallTargetsSample\":[\"VI\",\"Quản lý\",\"Xem hết\",\"Chuyển khoản\",\"Ăn uống\"],\"h1Count\":1,\"htmlLang\":\"vi\",\"navWithLabel\":1}"
+    },
+    {
+      "id": "E2E-CONSOLE",
+      "name": "Zero Uncaught JS Exceptions & Console Errors",
+      "status": "PASS",
+      "detail": "pageErrors=0, consoleErrors=0"
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "screenshots": [
+    "01_welcome_390x844.png",
+    "02_empty_home_390x844.png",
+    "03_quick_add_390x844.png",
+    "04_transactions_390x844.png",
+    "05_budgets_390x844.png",
+    "06_reports_390x844.png",
+    "07_settings_390x844.png",
+    "08_vault_lock_390x844.png",
+    "09_home_360x800.png",
+    "10_home_390x844.png",
+    "11_home_430x932.png",
+    "12_home_768x1024.png",
+    "13_home_1440x900.png",
+    "14_home_dark_390x844.png",
+    "15_android_emulator_launch.png"
+  ]
+}

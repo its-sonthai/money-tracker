@@ -1,37 +1,82 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Subtle circular highlight inside adaptive safe zone -->
+    <!-- Subtle elevation shadow under wallet (strictly within 66dp adaptive safe zone) -->
     <path
-        android:fillColor="#10FFFFFF"
-        android:pathData="M54,18 A36,36 0 1,0 54,90 A36,36 0 1,0 54,18 Z" />
+        android:fillColor="#3D022C22"
+        android:pathData="M37,42 L71,42 C76.523,42 81,46.477 81,52 L81,69 C81,74.523 76.523,79 71,79 L37,79 C31.477,79 27,74.523 27,69 L27,52 C27,46.477 31.477,42 37,42 Z" />
 
-    <!-- Wallet body (rounded rectangle centered in 108dp canvas) -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M31,37 C31,33.686 33.686,31 37,31 L71,31 C74.314,31 77,33.686 77,37 L77,42 L35,42 C32.791,42 31,40.209 31,38 Z" />
+    <!-- Peeking bank card tilted -7 degrees behind wallet -->
+    <group
+        android:pivotX="52"
+        android:pivotY="44"
+        android:rotation="-7">
+        <path android:pathData="M37,27 L67,27 C70.314,27 73,29.686 73,33 L73,46 C73,49.314 70.314,52 67,52 L37,52 C33.686,52 31,49.314 31,46 L31,33 C31,29.686 33.686,27 37,27 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="72"
+                    android:endY="48"
+                    android:startX="32"
+                    android:startY="24"
+                    android:type="linear">
+                    <item android:color="#FFD1FAE5" android:offset="0.0" />
+                    <item android:color="#FF6EE7B7" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#59059669"
+            android:pathData="M37.6,32 L45.4,32 C46.284,32 47,32.716 47,33.6 C47,34.484 46.284,35.2 45.4,35.2 L37.6,35.2 C36.716,35.2 36,34.484 36,33.6 C36,32.716 36.716,32 37.6,32 Z" />
+    </group>
 
-    <!-- Main wallet pocket -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M29,41 C29,38.791 30.791,37 33,37 L75,37 C77.209,37 79,38.791 79,41 L79,71 C79,74.314 76.314,77 73,77 L35,77 C31.686,77 29,74.314 29,71 Z" />
+    <!-- Main rounded white wallet body -->
+    <path android:pathData="M36,38 L70,38 C75.523,38 80,42.477 80,48 L80,66 C80,71.523 75.523,76 70,76 L36,76 C30.477,76 26,71.523 26,66 L26,48 C26,42.477 30.477,38 36,38 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="78"
+                android:endY="78"
+                android:startX="28"
+                android:startY="38"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFECFDF5" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Subtle top flap crease -->
-    <path
-        android:fillColor="#059669"
-        android:pathData="M35,41 L73,41 L73,43.5 L35,43.5 Z" />
+    <!-- Contoured right-side magnetic clasp -->
+    <path android:pathData="M62,50 L81,50 C82.657,50 84,51.343 84,53 L84,63 C84,64.657 82.657,66 81,66 L62,66 C57.582,66 54,62.418 54,58 C54,53.582 57.582,50 62,50 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="82"
+                android:endY="66"
+                android:startX="58"
+                android:startY="50"
+                android:type="linear">
+                <item android:color="#FF065F46" android:offset="0.0" />
+                <item android:color="#FF064E3B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Wallet clasp flap on right edge -->
-    <path
-        android:fillColor="#047857"
-        android:pathData="M61,51 L80,51 C81.657,51 83,52.343 83,54 L83,62 C83,63.657 81.657,65 80,65 L61,65 C57.134,65 54,61.866 54,58 C54,54.134 57.134,51 61,51 Z" />
-
-    <!-- Clasp button dot -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M62,55.5 A2.5,2.5 0 1,0 62,60.5 A2.5,2.5 0 1,0 62,55.5 Z" />
+    <!-- Warm gold clasp coin button -->
+    <path android:pathData="M63.5,54.4 A3.6,3.6 0 1,0 63.5,61.6 A3.6,3.6 0 1,0 63.5,54.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="70"
+                android:endY="62"
+                android:startX="63"
+                android:startY="54"
+                android:type="linear">
+                <item android:color="#FFFEF08A" android:offset="0.0" />
+                <item android:color="#FFFBBF24" android:offset="0.55" />
+                <item android:color="#FFD97706" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

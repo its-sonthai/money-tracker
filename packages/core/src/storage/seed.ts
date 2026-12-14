@@ -38,7 +38,7 @@ export function createEmptyInitialState(language: AppLanguage = 'vi'): MoneyTrac
     dismissedAnomalyIds: [],
     allowedBankApps: DEFAULT_ALLOWED_BANK_APPS.map((app) => ({
       ...app,
-      enabled: false,
+      enabled: true,
       linkedAccountId: undefined,
     })),
     notificationSettings: {

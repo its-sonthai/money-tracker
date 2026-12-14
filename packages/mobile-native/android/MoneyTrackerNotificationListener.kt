@@ -36,16 +36,24 @@ class MoneyTrackerNotificationListener : NotificationListenerService() {
         const val EXTRA_CATEGORY_ID = "extra_category_id"
         const val REMOTE_INPUT_NOTE_KEY = "key_inline_note"
 
-        // Hard-coded local OTP/credential regex guard (mirrors @money-tracker/core)
+        // Hard-coded local OTP/credential regex guard (mirrors @money-tracker/core; evaluated after NFD diacritic stripping)
+        private val COMBINING_MARKS = Regex("\\p{InCombiningDiacriticalMarks}+")
+        private val DATE_HYPHEN_REGEX = Regex("\\b(?:\\d{1,2}-\\d{1,2}-\\d{2,4}|\\d{4}-\\d{1,2}-\\d{1,2})\\b")
+
         private val SENSITIVE_REGEX = Regex(
-            "(smart\\s*otp|m-?otp|\\botp\\b|ma\\s*xac\\s*thuc|ma\\s*xac\\s*nhan|verification\\s*code|mat\\s*khau|password|\\bpin\\b|cvv|khong\\s*chia\\s*se)",
+            "(smart\\s*otp|m-?otp|\\botp\\b|ma\\s*xac\\s*thuc|ma\\s*xac\\s*nhan|verification\\s*code|security\\s*code|mat\\s*khau|password|passcode|\\bpin\\b|ma\\s*pin|cvv|cvc|khong\\s*chia\\s*se|do\\s*not\\s*share)",
             RegexOption.IGNORE_CASE
         )
 
         private val SIGNED_VND_REGEX = Regex(
-            "(?:\\(([+-])\\)_?|([+-]))\\s*([0-9][0-9.,]*)\\s*(?:vnd|đ|d\\b)?",
+            "(?:^|[\\s:|])(?:\\(([+-])\\)\\s*_?|([+-])\\s*)([0-9][0-9.,]*)\\s*(?:vnd|d\\b)",
             RegexOption.IGNORE_CASE
         )
+
+        private fun stripDiacritics(input: String): String {
+            val norm = java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFD)
+            return COMBINING_MARKS.replace(norm, "").replace('đ', 'd').replace('Đ', 'D')
+        }
     }
 
     override fun onCreate() {
@@ -70,14 +78,16 @@ class MoneyTrackerNotificationListener : NotificationListenerService() {
         if (body.isEmpty()) return
 
         val combined = "$title $body"
+        val plain = stripDiacritics(combined)
 
-        // 2. Strict OTP / Credential Blocker
-        if (SENSITIVE_REGEX.containsMatchIn(combined)) {
+        // 2. Strict OTP / Credential Blocker (diacritic-normalized)
+        if (SENSITIVE_REGEX.containsMatchIn(plain)) {
             return
         }
 
-        // 3. Lightweight local pre-check for VND amount + direction
-        val match = SIGNED_VND_REGEX.find(combined) ?: return
+        // 3. Lightweight local pre-check for VND amount + direction (with date hyphens masked)
+        val sanitized = DATE_HYPHEN_REGEX.replace(plain, " ")
+        val match = SIGNED_VND_REGEX.find(sanitized) ?: return
         val sign = match.groupValues[1].ifEmpty { match.groupValues[2] }
         val amountDigits = match.groupValues[3].replace(Regex("[^0-9]"), "")
         val amount = amountDigits.toLongOrNull() ?: return

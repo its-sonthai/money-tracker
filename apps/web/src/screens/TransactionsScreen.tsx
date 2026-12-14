@@ -58,6 +58,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [dateRange, setDateRange] = useState<'all' | 'today' | '7d' | 'this_month' | 'last_month'>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'amount_desc' | 'amount_asc'>('newest');
+  const [visibleLimit, setVisibleLimit] = useState(100);
 
   const allActive = useMemo(
     () => state.transactions.filter((tx) => !tx.deletedAt),
@@ -516,7 +517,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
           </div>
         ) : (
           <div className="divide-y divide-[var(--border-hairline)]">
-            {displayItems.map((item) => {
+            {displayItems.slice(0, visibleLimit).map((item) => {
               if (item.type === 'single') {
                 return renderSingleRow(item.transactions[0]);
               }
@@ -576,6 +577,19 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({
                 </div>
               );
             })}
+            {displayItems.length > visibleLimit && (
+              <div className="pt-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((n) => n + 100)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold surface-subtle hover:border-emerald-500/40 cursor-pointer"
+                >
+                  {lang === 'vi'
+                    ? `Xem thêm (${displayItems.length - visibleLimit} mục còn lại)`
+                    : `Load more (${displayItems.length - visibleLimit} remaining)`}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

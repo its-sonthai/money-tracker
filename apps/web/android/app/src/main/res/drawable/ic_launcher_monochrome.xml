@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Peeking card top silhouette -->
+    <group
+        android:pivotX="52"
+        android:pivotY="44"
+        android:rotation="-7">
+        <path
+            android:fillColor="#99FFFFFF"
+            android:pathData="M37,27 L67,27 C70.314,27 73,29.686 73,33 L73,37 L31,37 L31,33 C31,29.686 33.686,27 37,27 Z" />
+    </group>
+
+    <!-- Wallet body with clasp cutout (evenOdd) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M36,38 L70,38 C75.523,38 80,42.477 80,48 L80,50 L62,50 C57.582,50 54,53.582 54,58 C54,62.418 57.582,66 62,66 L80,66 C80,71.523 75.523,76 70,76 L36,76 C30.477,76 26,71.523 26,66 L26,48 C26,42.477 30.477,38 36,38 Z M63.5,54.4 A3.6,3.6 0 1,0 63.5,61.6 A3.6,3.6 0 1,0 63.5,54.4 Z" />
+</vector>

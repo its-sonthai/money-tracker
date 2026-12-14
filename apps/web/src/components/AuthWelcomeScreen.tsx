@@ -10,8 +10,8 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
-  Wallet,
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo.tsx';
 import type { AppLanguage, ThemeMode } from '@money-tracker/core';
 import { useMoneyTracker } from '../store/useMoneyTracker.tsx';
 import { performGoogleSignIn, resolveGoogleWebClientId } from '../auth/googleAuth.ts';
@@ -105,9 +105,7 @@ export const AuthWelcomeScreen: React.FC = () => {
       {/* Top Brand Header */}
       <div className="w-full max-w-md mx-auto flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-sm">
-            <Wallet className="w-4 h-4" />
-          </div>
+          <BrandLogo className="w-8 h-8 rounded-xl shadow-sm" />
           <span className="text-sm font-bold tracking-tight">{t.appName}</span>
         </div>
 

@@ -142,7 +142,7 @@ export const TRANSLATIONS = {
     cloudNeverSynced: 'Chưa đồng bộ lần nào',
     localSavedSummary: 'Đã lưu cục bộ trên máy',
     cloudUnregisteredOAuthError:
-      'Google chưa nhận diện bản APK này (chưa đăng ký Android OAuth Client với Package name + SHA-1 trong Google Cloud Console). Hãy hoàn thành 3 bước bên dưới rồi bấm Kết nối Google Drive lại.',
+      'Đồng bộ Google Drive chưa khả dụng trên bản cài đặt này. Toàn bộ dữ liệu của bạn vẫn được lưu an toàn ngay trên máy.',
     cloudSetupTitle: 'Bật đồng bộ Google Drive (3 bước trong Google Cloud Console)',
     copyBtn: 'Sao chép',
     copiedBtn: 'Đã sao chép',
@@ -503,7 +503,7 @@ export const TRANSLATIONS = {
     cloudNeverSynced: 'Not synced yet',
     localSavedSummary: 'Saved locally on device',
     cloudUnregisteredOAuthError:
-      'Google rejected Drive access because this APK has not been registered as an Android OAuth Client (Package name + SHA-1) in Google Cloud Console yet. Follow the 3 steps below, then tap Connect Google Drive again.',
+      'Google Drive sync is not available on this build yet. All of your data remains safely stored on this device.',
     cloudSetupTitle: 'Enable Google Drive Sync (3 steps in Google Cloud Console)',
     copyBtn: 'Copy',
     copiedBtn: 'Copied',

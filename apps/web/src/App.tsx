@@ -12,9 +12,9 @@ import {
   RotateCcw,
   Settings,
   Sun,
-  Wallet,
   X,
 } from 'lucide-react';
+import { BrandLogo } from './components/BrandLogo.tsx';
 import type { Transaction } from '@money-tracker/core';
 import { MoneyTrackerProvider, useMoneyTracker } from './store/useMoneyTracker.tsx';
 import { AuthWelcomeScreen } from './components/AuthWelcomeScreen.tsx';
@@ -147,9 +147,7 @@ const MoneyTrackerShell: React.FC = () => {
       <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] sticky top-0 h-screen p-5 justify-between">
         <div className="space-y-6">
           <div className="flex items-center gap-2.5 px-1">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-sm">
-              <Wallet className="w-5 h-5" />
-            </div>
+            <BrandLogo className="w-9 h-9 rounded-xl shadow-sm" />
             <div className="min-w-0">
               <div className="text-sm font-bold tracking-tight leading-none">{t.appName}</div>
               <div className="text-[11px] text-[var(--text-tertiary)] mt-0.5 truncate">
@@ -288,9 +286,7 @@ const MoneyTrackerShell: React.FC = () => {
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 safe-pt border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-emerald-500 text-white flex items-center justify-center shrink-0">
-              <Wallet className="w-4 h-4" />
-            </div>
+            <BrandLogo className="w-7 h-7 rounded-lg shadow-xs" />
             <span className="text-sm font-bold tracking-tight truncate">{t.appName}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">

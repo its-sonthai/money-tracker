@@ -264,6 +264,7 @@ interface MoneyTrackerContextValue {
 
   // Settings & Security
   toggleAllowedBankApp: (bankCode: VietnamBankCode) => void;
+  setAllBankAppsEnabled: (enabled: boolean) => void;
   linkBankAppAccount: (bankCode: VietnamBankCode, accountId: string) => void;
   updateNotificationSettings: (patch: Partial<MoneyTrackerState['notificationSettings']>) => void;
   resolvedTheme: 'light' | 'dark';
@@ -2012,6 +2013,13 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }));
   }, []);
 
+  const setAllBankAppsEnabled = useCallback((enabled: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      allowedBankApps: prev.allowedBankApps.map((a) => ({ ...a, enabled })),
+    }));
+  }, []);
+
   const linkBankAppAccount = useCallback((bankCode: VietnamBankCode, accountId: string) => {
     setState((prev) => ({
       ...prev,
@@ -2133,6 +2141,29 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (state.securitySettings.passcodeEnabled && state.securitySettings.passcodeHash) {
       setIsLocked(true);
     }
+  }, [state.securitySettings.passcodeEnabled, state.securitySettings.passcodeHash]);
+
+  // OWASP MASVS-AUTH: Automatically re-lock vault when app stays backgrounded >= 30s
+  const hiddenAtRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!state.securitySettings.passcodeEnabled || !state.securitySettings.passcodeHash) {
+      hiddenAtRef.current = null;
+      return;
+    }
+    const AUTO_LOCK_GRACE_MS = 30_000;
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        hiddenAtRef.current = Date.now();
+      } else if (hiddenAtRef.current !== null) {
+        const elapsed = Date.now() - hiddenAtRef.current;
+        hiddenAtRef.current = null;
+        if (elapsed >= AUTO_LOCK_GRACE_MS) {
+          setIsLocked(true);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [state.securitySettings.passcodeEnabled, state.securitySettings.passcodeHash]);
 
   const clearAllData = useCallback(() => {
@@ -2267,6 +2298,7 @@ export const MoneyTrackerProvider: React.FC<{ children: React.ReactNode }> = ({ 
     dismissAnomaly,
     restoreDismissedAnomalies,
     toggleAllowedBankApp,
+    setAllBankAppsEnabled,
     linkBankAppAccount,
     updateNotificationSettings,
     resolvedTheme,
